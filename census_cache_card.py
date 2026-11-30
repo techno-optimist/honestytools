@@ -305,7 +305,13 @@ def evaluate_card(doc):
         issues.append("unexpected schema %r (expected %s)" % (schema, SCHEMA))
 
     caches = doc.get("caches") or []
-    cache_reports = [evaluate_cache(c, issues) for c in caches] if isinstance(caches, list) else []
+    cache_reports = []
+    if isinstance(caches, list):
+        for i, c in enumerate(caches):
+            if not isinstance(c, dict):
+                issues.append("caches[%d] is not a JSON object" % i)
+                continue
+            cache_reports.append(evaluate_cache(c, issues))
     if not cache_reports:
         issues.append("caches list is missing")
     caches_by_id = {c["id"]: c for c in cache_reports if c}
@@ -313,7 +319,10 @@ def evaluate_card(doc):
     readings = doc.get("readings") or []
     reading_reports = []
     if isinstance(readings, list):
-        for item in readings:
+        for i, item in enumerate(readings):
+            if not isinstance(item, dict):
+                issues.append("readings[%d] is not a JSON object" % i)
+                continue
             report = evaluate_reading(item, caches_by_id, issues)
             if report:
                 reading_reports.append(report)
@@ -335,7 +344,13 @@ def evaluate_card(doc):
     if not codecs:
         issues.append("codec calibration list is missing")
     else:
-        for codec in codecs:
+        if not isinstance(codecs, list):
+            issues.append("codecs must be a list")
+            codecs = []
+        for i, codec in enumerate(codecs):
+            if not isinstance(codec, dict):
+                issues.append("codecs[%d] is not a JSON object" % i)
+                continue
             codec_reports.append(evaluate_codec(codec, floors_half, issues, notes))
 
     diffs = doc.get("population_differences") or doc.get("sci_minus_rec") or []
@@ -593,8 +608,16 @@ def main(argv=None):
         if not args.path:
             print("census_cache_card: --from-pilot needs a pilot JSON path", file=sys.stderr)
             return 1
-        card = cards_from_pilot(_load_json(args.path))
-        report = evaluate_card(card)
+        try:
+            card = cards_from_pilot(_load_json(args.path))
+            report = evaluate_card(card)
+        except KeyError as e:
+            print("census_cache_card: pilot JSON lacks the field %s; --from-pilot needs the P93 pilot format" % e,
+                  file=sys.stderr)
+            return 1
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            print("census_cache_card: %s" % e, file=sys.stderr)
+            return 1
         text = _dump(card)
         if args.output:
             with open(args.output, "w", encoding="utf-8") as f:
@@ -613,8 +636,12 @@ def main(argv=None):
     card = None
     report = None
     if args.path:
-        card = _load_json(args.path)
-        report = evaluate_card(card)
+        try:
+            card = _load_json(args.path)
+            report = evaluate_card(card)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+            print("census_cache_card: %s" % e, file=sys.stderr)
+            return 1
         print(
             json.dumps(
                 {
@@ -636,9 +663,17 @@ def main(argv=None):
             for issue in report["issues"]:
                 print("census_cache_card: %s" % issue, file=sys.stderr)
     if args.check_html:
-        if args.card and card is None:
-            card = _load_json(args.card)
-        html = open(args.check_html, encoding="utf-8").read()
+        try:
+            if args.card and card is None:
+                card = _load_json(args.card)
+            with open(args.check_html, encoding="utf-8") as f:
+                html = f.read()
+        except (OSError, ValueError) as e:
+            print("census_cache_card: %s" % e, file=sys.stderr)
+            return 1
+        if card is not None and not isinstance(card, dict):
+            print("census_cache_card: --card is not a JSON object", file=sys.stderr)
+            return 1
         html_issues = check_html(html, card)
         for issue in html_issues:
             print("census_cache_card: %s" % issue, file=sys.stderr)

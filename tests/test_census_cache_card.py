@@ -203,5 +203,40 @@ class TestHtmlCheck(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+
+class TestCliBadInputs(unittest.TestCase):
+    def test_cli_bad_inputs_exit_one_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def w(name, text):
+                path = os.path.join(tmp, name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                return path
+            missing = os.path.join(tmp, "missing.json")
+            notjson = w("notjson.json", "not json")
+            notobj = w("list.json", "[1]")
+            strcache = w("strcache.json", '{"caches": ["x"]}')
+            strreading = w("strreading.json", '{"caches": [{}], "readings": ["x"]}')
+            strcodec = w("strcodec.json", '{"codecs": ["x"]}')
+            cases = [
+                [missing],
+                [notjson],
+                [notobj],
+                [strcache],
+                [strreading],
+                [strcodec],
+                ["--from-pilot", missing],
+                ["--from-pilot", notobj],
+                ["--check-html", missing, "--card", FIXTURE],
+                ["--check-html", FIXTURE, "--card", missing],
+                ["--check-html", FIXTURE, "--card", notobj],
+            ]
+            for args in cases:
+                result = run_cli(args)
+                self.assertEqual(result.returncode, 1, (args, result.stdout + result.stderr))
+                self.assertNotIn("Traceback", result.stderr, args)
+                self.assertIn("census_cache_card:", result.stderr, args)
+
+
 if __name__ == "__main__":
     unittest.main()
