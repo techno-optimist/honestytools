@@ -371,7 +371,15 @@ def evaluate_card(doc):
         frame_reports = []
     else:
         default_n = doc.get("n_atlas")
-        frame_reports = [evaluate_frame(f, default_n, issues, notes) for f in frames]
+        frame_reports = []
+        if not isinstance(frames, list):
+            issues.append("frames must be a list")
+            frames = []
+        for i, f in enumerate(frames):
+            if not isinstance(f, dict):
+                issues.append("frames[%d] is not a JSON object" % i)
+                continue
+            frame_reports.append(evaluate_frame(f, default_n, issues, notes))
 
     verdicts = doc.get("familiar_verdicts") or doc.get("results") or []
     verdict_reports = []
@@ -600,7 +608,15 @@ def main(argv=None):
         if not args.path:
             print("empirical_lens_card: --from-pilot needs a pilot JSON path", file=sys.stderr)
             return 1
-        card = cards_from_pilot(_load_json(args.path))
+        try:
+            card = cards_from_pilot(_load_json(args.path))
+        except KeyError as e:
+            print("empirical_lens_card: pilot JSON lacks the field %s; --from-pilot needs the P91 pilot format "
+                  "(neg, pos, pos_trunc and hold blocks per frame)" % e, file=sys.stderr)
+            return 1
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            print("empirical_lens_card: %s" % e, file=sys.stderr)
+            return 1
         report = evaluate_card(card)
         text = _dump(card)
         if args.output:
@@ -620,8 +636,12 @@ def main(argv=None):
     card = None
     report = None
     if args.path:
-        card = _load_json(args.path)
-        report = evaluate_card(card)
+        try:
+            card = _load_json(args.path)
+            report = evaluate_card(card)
+        except (OSError, ValueError) as e:
+            print("empirical_lens_card: %s" % e, file=sys.stderr)
+            return 1
         print(
             json.dumps(
                 {
@@ -635,9 +655,17 @@ def main(argv=None):
             for issue in report["issues"]:
                 print("empirical_lens_card: %s" % issue, file=sys.stderr)
     if args.check_html:
-        if args.card and card is None:
-            card = _load_json(args.card)
-        html = open(args.check_html, encoding="utf-8").read()
+        try:
+            if args.card and card is None:
+                card = _load_json(args.card)
+            with open(args.check_html, encoding="utf-8") as f:
+                html = f.read()
+        except (OSError, ValueError) as e:
+            print("empirical_lens_card: %s" % e, file=sys.stderr)
+            return 1
+        if card is not None and not isinstance(card, dict):
+            print("empirical_lens_card: --card is not a JSON object", file=sys.stderr)
+            return 1
         html_issues = check_html(html, card)
         for issue in html_issues:
             print("empirical_lens_card: %s" % issue, file=sys.stderr)

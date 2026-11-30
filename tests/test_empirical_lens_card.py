@@ -226,5 +226,37 @@ class TestHtmlCheck(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+    def test_cli_bad_inputs_exit_one_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "missing.json")
+            notjson = os.path.join(tmp, "notjson.json")
+            with open(notjson, "w", encoding="utf-8") as f:
+                f.write("not json")
+            notobj = os.path.join(tmp, "list.json")
+            with open(notobj, "w", encoding="utf-8") as f:
+                f.write("[1]")
+            strframe = os.path.join(tmp, "strframe.json")
+            with open(strframe, "w", encoding="utf-8") as f:
+                f.write('{"frames": ["x"]}')
+            oldpilot = os.path.join(tmp, "oldpilot.json")
+            with open(oldpilot, "w", encoding="utf-8") as f:
+                f.write('{"n_atlas": 1, "frames": {"f": {"neg": {}}}}')
+            cases = [
+                [missing],
+                [notjson],
+                [notobj],
+                [strframe],
+                ["--from-pilot", missing],
+                ["--from-pilot", notobj],
+                ["--from-pilot", oldpilot],
+                ["--check-html", missing, "--card", FIXTURE],
+                ["--check-html", FIXTURE, "--card", missing],
+            ]
+            for args in cases:
+                result = run_cli(args)
+                self.assertEqual(result.returncode, 1, (args, result.stdout + result.stderr))
+                self.assertNotIn("Traceback", result.stderr, args)
+                self.assertIn("empirical_lens_card:", result.stderr, args)
+
 if __name__ == "__main__":
     unittest.main()
