@@ -151,6 +151,9 @@ def evaluate_change_floor(doc, issues):
     if not block:
         issues.append("replicated no-change floor is missing")
         return None
+    if not isinstance(block, dict):
+        issues.append("change floor block is not an object")
+        return None
     n = block.get("n_replicas") or block.get("replicas") or block.get("n")
     try:
         n = int(n) if n is not None else None
@@ -420,8 +423,16 @@ def main(argv=None):
         if not args.path:
             print("rkc0_interval_card: --from-pilot needs a pilot JSON path", file=sys.stderr)
             return 1
-        card = cards_from_pilot(_load_json(args.path))
-        report = evaluate_card(card)
+        try:
+            card = cards_from_pilot(_load_json(args.path))
+            report = evaluate_card(card)
+        except KeyError as e:
+            print("rkc0_interval_card: pilot JSON lacks the field %s; --from-pilot needs the P94 pilot format" % e,
+                  file=sys.stderr)
+            return 1
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            print("rkc0_interval_card: %s" % e, file=sys.stderr)
+            return 1
         text = _dump(card)
         if args.output:
             with open(args.output, "w", encoding="utf-8") as f:
@@ -440,8 +451,12 @@ def main(argv=None):
     card = None
     report = None
     if args.path:
-        card = _load_json(args.path)
-        report = evaluate_card(card)
+        try:
+            card = _load_json(args.path)
+            report = evaluate_card(card)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+            print("rkc0_interval_card: %s" % e, file=sys.stderr)
+            return 1
         print(
             json.dumps(
                 {
@@ -456,9 +471,17 @@ def main(argv=None):
             for issue in report["issues"]:
                 print("rkc0_interval_card: %s" % issue, file=sys.stderr)
     if args.check_html:
-        if args.card and card is None:
-            card = _load_json(args.card)
-        html = open(args.check_html, encoding="utf-8").read()
+        try:
+            if args.card and card is None:
+                card = _load_json(args.card)
+            with open(args.check_html, encoding="utf-8") as f:
+                html = f.read()
+        except (OSError, ValueError) as e:
+            print("rkc0_interval_card: %s" % e, file=sys.stderr)
+            return 1
+        if card is not None and not isinstance(card, dict):
+            print("rkc0_interval_card: --card is not a JSON object", file=sys.stderr)
+            return 1
         html_issues = check_html(html, card)
         for issue in html_issues:
             print("rkc0_interval_card: %s" % issue, file=sys.stderr)
