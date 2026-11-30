@@ -91,7 +91,13 @@ def main(path):
     print(("  \u2713" if good else "  \u2717") + f" log signature ({name}) on {origin} size {size}")
     ok &= good
     wfile = os.path.join(here, "..", "witnesses.txt") if os.path.basename(here) == "cosigned" else os.path.join(here, "witnesses.txt")
-    for vkey in open(wfile, encoding="utf-8"):
+    try:
+        with open(wfile, encoding="utf-8") as fh:
+            wlines = list(fh)
+    except OSError as exc:
+        print(f"  \u2717 {exc}")
+        return 1
+    for vkey in wlines:
         if not vkey.strip() or vkey.startswith("#"):
             continue
         try:
