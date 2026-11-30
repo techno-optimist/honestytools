@@ -1,7 +1,7 @@
 {
   "schema": "honestytools.rkc0_interval_card.v1",
   "title": "RKC0 interval and rerun controls card",
-  "proposal": "P94",
+  "proposal": "P94+P120",
   "score_type": "pass_fail",
   "interval": {
     "certifying_method": "gaffke",
@@ -306,5 +306,172 @@
     "script": "tool17_p94_interval_floor_pilot_20261126.py",
     "runtime_s": 7.2,
     "notes": "Small known-answer simulation, seeded, about 7 seconds. Our numbers. This is not a reproduction of Abraham (arXiv:2611.29512) or Rane (arXiv:2611.29663)."
+  },
+  "margin_rule": {
+    "proposal": "P120",
+    "margin": 0.02,
+    "margin_points": 2.0,
+    "nominal": 0.95,
+    "decision": "three_way",
+    "decision_rule": "one-sided 95% non-inferiority bound: excludes -m -> no change; excludes 0 the other way -> regression; else inconclusive. 'Not significant' alone is never 'no change'. A no-change verdict is refused when the 80%-power MDE exceeds the margin.",
+    "paired": true,
+    "paired_test": "exact_mcnemar",
+    "flip_rates": [
+      0.12,
+      0.2
+    ],
+    "n": [
+      144,
+      500,
+      1359
+    ],
+    "true_changes": [
+      -0.01,
+      -0.03,
+      -0.05,
+      0.0
+    ],
+    "worlds": [
+      {
+        "n": 144,
+        "flip_rate": 0.12,
+        "mde80": 0.085,
+        "mde80_points": 8.5,
+        "no_change_refused": true,
+        "certify_not_significant_as_harmless": {
+          "0.0": 0.9685,
+          "-0.01": 0.9595,
+          "-0.03": 0.881,
+          "-0.05": 0.6647
+        },
+        "certify_margin_rule": {
+          "0.0": 0.132,
+          "-0.01": 0.0703,
+          "-0.03": 0.013,
+          "-0.05": 0.0043
+        }
+      },
+      {
+        "n": 500,
+        "flip_rate": 0.12,
+        "mde80": 0.045,
+        "mde80_points": 4.5,
+        "no_change_refused": true,
+        "certify_not_significant_as_harmless": {
+          "0.0": 0.9617,
+          "-0.01": 0.9215,
+          "-0.03": 0.5393,
+          "-0.05": 0.112
+        },
+        "certify_margin_rule": {
+          "0.0": 0.3307,
+          "-0.01": 0.138,
+          "-0.03": 0.0073,
+          "-0.05": 0.0
+        }
+      },
+      {
+        "n": 1359,
+        "flip_rate": 0.12,
+        "mde80": 0.03,
+        "mde80_points": 3.0,
+        "no_change_refused": true,
+        "certify_not_significant_as_harmless": {
+          "0.0": 0.9577,
+          "-0.01": 0.8397,
+          "-0.03": 0.12,
+          "-0.05": 0.0008
+        },
+        "certify_margin_rule": {
+          "0.0": 0.6623,
+          "-0.01": 0.264,
+          "-0.03": 0.004,
+          "-0.05": 0.0
+        }
+      },
+      {
+        "n": 144,
+        "flip_rate": 0.2,
+        "mde80": 0.11,
+        "mde80_points": 11.0,
+        "no_change_refused": true,
+        "certify_not_significant_as_harmless": {
+          "0.0": 0.9718,
+          "-0.01": 0.9637,
+          "-0.03": 0.9155,
+          "-0.05": 0.7957
+        },
+        "certify_margin_rule": {
+          "0.0": 0.1098,
+          "-0.01": 0.059,
+          "-0.03": 0.0195,
+          "-0.05": 0.0045
+        }
+      },
+      {
+        "n": 500,
+        "flip_rate": 0.2,
+        "mde80": 0.06,
+        "mde80_points": 6.0,
+        "no_change_refused": true,
+        "certify_not_significant_as_harmless": {
+          "0.0": 0.955,
+          "-0.01": 0.9427,
+          "-0.03": 0.7057,
+          "-0.05": 0.344
+        },
+        "certify_margin_rule": {
+          "0.0": 0.2427,
+          "-0.01": 0.1148,
+          "-0.03": 0.0107,
+          "-0.05": 0.0008
+        }
+      },
+      {
+        "n": 1359,
+        "flip_rate": 0.2,
+        "mde80": 0.035,
+        "mde80_points": 3.5,
+        "no_change_refused": true,
+        "certify_not_significant_as_harmless": {
+          "0.0": 0.9545,
+          "-0.01": 0.876,
+          "-0.03": 0.315,
+          "-0.05": 0.0155
+        },
+        "certify_margin_rule": {
+          "0.0": 0.4843,
+          "-0.01": 0.2065,
+          "-0.03": 0.0077,
+          "-0.05": 0.0
+        }
+      }
+    ],
+    "headline": {
+      "n": 144,
+      "true_change": -0.03,
+      "true_change_points": -3,
+      "rule_A_range": [
+        0.881,
+        0.9155
+      ],
+      "rule_B_max": 0.0195,
+      "rule_B_max_all_cells": 0.0195,
+      "mde80_range_points": [
+        8.5,
+        11.0
+      ],
+      "unchanged_rule_B_range": [
+        0.1098,
+        0.132
+      ]
+    },
+    "pilot": {
+      "script": "tool17_p120_absence_power_pilot_20261130.py",
+      "runtime_s": 15.3,
+      "R": 4000,
+      "seed": 0,
+      "notes": "Small known-answer simulation, seeded, about 15 seconds, 4,000 repeats. Our numbers. One design; the bound is a conditional Clopper-Pearson approximation; the margin was chosen by us; synthetic worlds only. This is not a reproduction of Zhang and Fan (arXiv:2611.37140)."
+    }
   }
 }

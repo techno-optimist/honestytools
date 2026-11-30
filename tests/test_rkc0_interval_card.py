@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Kevin Russell (Aperture / Project Forty Two)
-"""P94 RKC0 interval and rerun controls card — plant a defect, require the checker to fire.
+"""P94/P120 RKC0 interval, rerun and margin-rule controls card — plant a defect, require the checker to fire.
 
 Each defect test has a matching complete card, so a checker that rejects
-everything fails too. The fixture is the 2026-11-26 known-answer box pilot.
+everything fails too. The fixture is the 2026-11-26 interval-floor box
+pilot plus the 2026-11-30 absence-power box pilot.
 
     python3 -B -m unittest -v tests.test_rkc0_interval_card
 """
@@ -26,6 +27,7 @@ import rkc0_interval_card as C  # noqa: E402
 FIXTURE = os.path.join(HERE, "fixtures", "rkc0_interval_card_p94.json")
 SCRIPT = os.path.join(ROOT, "rkc0_interval_card.py")
 PILOT = os.path.join(HERE, "fixtures", "tool17_p94_interval_floor_pilot_20261126.json")
+P120_PILOT = os.path.join(HERE, "fixtures", "tool17_p120_absence_power_pilot_20261130.json")
 
 
 def load_card():
@@ -54,11 +56,24 @@ class TestCompleteFixture(unittest.TestCase):
         self.assertAlmostEqual(report["change_floor"]["unchanged"]["floor3_p95_binomial"], 0.004)
         self.assertAlmostEqual(report["selection"]["in_sample_gain_pp"], 9.46)
         self.assertIsNone(report["noise_split"])
+        self.assertIsNotNone(report["margin_rule"])
+        self.assertEqual(report["margin_rule"]["margin"], 0.02)
+        self.assertTrue(report["margin_rule"]["three_way"])
+        self.assertTrue(report["margin_rule"]["paired"])
+        self.assertEqual(report["margin_rule"]["n_worlds"], 6)
         card = load_card()
         headline = card["interval"]["headline_binary_p0.98"]
         self.assertEqual(headline["10"]["wald"], 0.18)
         self.assertEqual(headline["20"]["student_t"], 0.333)
         self.assertEqual(headline["30"]["gaffke"], 0.977)
+        self.assertEqual(card["proposal"], "P94+P120")
+        mh = card["margin_rule"]["headline"]
+        self.assertEqual(mh["n"], 144)
+        self.assertEqual(mh["true_change_points"], -3)
+        self.assertEqual(mh["rule_A_range"], [0.881, 0.9155])
+        self.assertEqual(mh["rule_B_max"], 0.0195)
+        self.assertEqual(mh["mde80_range_points"], [8.5, 11.0])
+        self.assertTrue(all(w["no_change_refused"] for w in card["margin_rule"]["worlds"]))
 
     def test_cli_exits_0_on_the_fixture(self):
         result = run_cli([FIXTURE])
@@ -136,27 +151,89 @@ class TestPlantedDefects(unittest.TestCase):
             del card["selection"]["shuffle_null"]["share_tasks_baseline_0_of_3_cannot_show_decrease"]
         self._fail(mutate, "cannot show a decrease")
 
+    def test_no_change_verdict_without_margin_rule_fails(self):
+        def mutate(card):
+            del card["margin_rule"]
+            card["verdict"] = "no regression"
+        self._fail(mutate, "margin and MDE")
+
+    def test_margin_rule_without_margin_fails(self):
+        def mutate(card):
+            del card["margin_rule"]["margin"]
+            del card["margin_rule"]["margin_points"]
+        self._fail(mutate, "margin")
+
+    def test_margin_rule_without_mde_fails(self):
+        def mutate(card):
+            for world in card["margin_rule"]["worlds"]:
+                del world["mde80"]
+                del world["mde80_points"]
+            card["margin_rule"].pop("mde", None)
+        self._fail(mutate, "MDE")
+
+    def test_two_way_rule_fails(self):
+        def mutate(card):
+            card["margin_rule"]["decision"] = "binary"
+            card["margin_rule"]["decision_rule"] = "p >= 0.05 means no change"
+        self._fail(mutate, "three-way")
+
+    def test_paired_items_without_exact_test_fails(self):
+        def mutate(card):
+            card["margin_rule"]["paired_test"] = "wald"
+        self._fail(mutate, "exact paired")
+
+    def test_missing_true_regression_worlds_fails(self):
+        def mutate(card):
+            for world in card["margin_rule"]["worlds"]:
+                world["certify_not_significant_as_harmless"].pop("-0.03", None)
+                world["certify_margin_rule"].pop("-0.03", None)
+        self._fail(mutate, "-1/-3/-5")
+
+    def test_no_change_left_in_place_when_mde_exceeds_margin_fails(self):
+        def mutate(card):
+            for world in card["margin_rule"]["worlds"]:
+                world["no_change_refused"] = False
+        self._fail(mutate, "refused when MDE")
+
+    def test_card_level_no_change_when_mde_exceeds_margin_fails(self):
+        def mutate(card):
+            card["verdict"] = "harmless"
+        self._fail(mutate, "refused when MDE")
+
     def test_complete_card_is_not_rejected(self):
         report = C.evaluate_card(load_card())
         self.assertTrue(report["complete"], report["issues"])
 
 
 class TestFromPilot(unittest.TestCase):
-    @unittest.skipUnless(os.path.exists(PILOT), "re-run pilot JSON is not on this machine")
+    @unittest.skipUnless(os.path.exists(PILOT) and os.path.exists(P120_PILOT), "re-run pilot JSON is not on this machine")
     def test_from_pilot_matches_the_fixture(self):
         with open(PILOT, encoding="utf-8") as f:
-            emitted = C.cards_from_pilot(json.load(f))
+            p94 = C.cards_from_pilot(json.load(f))
+        with open(P120_PILOT, encoding="utf-8") as f:
+            emitted = C.attach_margin_rule(p94, json.load(f))
         self.assertEqual(emitted, load_card())
 
+    @unittest.skipUnless(os.path.exists(PILOT), "re-run pilot JSON is not on this machine")
+    def test_p94_only_from_pilot_is_complete_without_the_margin_block(self):
+        with open(PILOT, encoding="utf-8") as f:
+            emitted = C.cards_from_pilot(json.load(f))
+        report = C.evaluate_card(emitted)
+        self.assertTrue(report["complete"], report["issues"])
+        self.assertIsNone(report["margin_rule"])
+        self.assertNotEqual(emitted, load_card())
+
     def test_cli_from_pilot_roundtrip(self):
-        if not os.path.exists(PILOT):
+        if not os.path.exists(PILOT) or not os.path.exists(P120_PILOT):
             self.skipTest("re-run pilot JSON is not on this machine")
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "card.json")
-            result = run_cli(["--from-pilot", PILOT, "-o", out])
+            result = run_cli(["--from-pilot", PILOT, "--from-p120-pilot", P120_PILOT, "-o", out])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             with open(out, encoding="utf-8") as f:
-                report = C.evaluate_card(json.load(f))
+                doc = json.load(f)
+            self.assertEqual(doc, load_card())
+            report = C.evaluate_card(doc)
             self.assertTrue(report["complete"], report["issues"])
 
 
@@ -174,7 +251,12 @@ class TestHtmlCheck(unittest.TestCase):
           3 replicas. A per-task gate is tested in a shuffled zero-effect
           world and on held-out runs. Wald coverage 18% at n=10; one
           replica pair rejected an unchanged setup 48.6% of the time;
-          in-sample gain 9.46 pp, held-out 0.02 pp.</p>
+          in-sample gain 9.46 pp, held-out 0.02 pp. A no-change verdict
+          names a margin before the runs and is three-way, including
+          inconclusive. At 144 items, reading not significant as harmless
+          certified a true 3-point drop 88.1% of the time; the 2-point
+          margin rule certified that drop at most 2.0% of the time; the
+          80%-power MDE was 8.5 points, so a no-change verdict is refused.</p>
         </section>
         """
         issues = C.check_html(html, load_card())
@@ -204,7 +286,10 @@ class TestHtmlCheck(unittest.TestCase):
                     "Gaffke interval, exact for pass/fail, 3 replicas, "
                     "shuffled labels, held-out check. Wald 18% at n=10, "
                     "single-pair 48.6%, in-sample 9.46 pp, held-out "
-                    "0.02 pp.</p></section>"
+                    "0.02 pp. A stated margin, three-way including "
+                    "inconclusive. At 144 items, not significant as "
+                    "harmless 88.1%, margin rule at most 2.0%, MDE "
+                    "8.5 points, no-change refused.</p></section>"
                 )
             result = run_cli(["--check-html", good, "--card", FIXTURE])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -234,6 +319,8 @@ class TestCliBadInputs(unittest.TestCase):
                 ["--check-html", missing, "--card", FIXTURE],
                 ["--check-html", FIXTURE, "--card", missing],
                 ["--check-html", FIXTURE, "--card", notobj],
+                ["--from-pilot", PILOT, "--from-p120-pilot", missing],
+                ["--from-p120-pilot", P120_PILOT],
             ]
             for args in cases:
                 result = run_cli(args)
