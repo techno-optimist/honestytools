@@ -560,7 +560,15 @@ def main(argv=None):
         if not args.path:
             print("rotated_lens_card: --from-pilot needs a pilot JSON path", file=sys.stderr)
             return 1
-        card = cards_from_pilot(_load_json(args.path))
+        try:
+            card = cards_from_pilot(_load_json(args.path))
+        except KeyError as e:
+            print("rotated_lens_card: pilot JSON lacks the field %s; --from-pilot needs the P90 pilot format "
+                  "with the no-rotation arm, percentiles and control scores" % e, file=sys.stderr)
+            return 1
+        except (OSError, ValueError, CardError) as e:
+            print("rotated_lens_card: %s" % e, file=sys.stderr)
+            return 1
         report = evaluate_card(card)
         text = _dump(card)
         if args.output:
@@ -580,7 +588,11 @@ def main(argv=None):
     card = None
     report = None
     if args.path:
-        card = _load_json(args.path)
+        try:
+            card = _load_json(args.path)
+        except (OSError, ValueError) as e:
+            print("rotated_lens_card: %s" % e, file=sys.stderr)
+            return 1
         report = evaluate_card(card)
         print(json.dumps({k: report[k] for k in ("complete", "issues", "notes", "layer_method_ok", "validation_ceiling", "cross_model", "chain_ok", "settings")}, indent=2))
         if not report["complete"]:
