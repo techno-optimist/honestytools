@@ -1,0 +1,248 @@
+{
+  "schema": "honestytools.whitening_port_card.v1",
+  "proposal": "P125",
+  "tool": "tool-12",
+  "title": "Whitening-port controls: pairing check, plain-map comparison, declared size bar",
+  "margin": {
+    "metric": "carried_auroc",
+    "minimum": 0.05,
+    "declared_before_outcomes": true,
+    "rule": "A seed is better only if (whitened carried-AUROC minus the other arm) >= 0.05, worse only if that difference is <= -0.05, otherwise no different. A world uses the same rule on the mean gain. The verdict that covariance conditioning changed the comparison, or that the models differ by more than a rotation, is issued only if the whitened map beats the plain map against this margin."
+  },
+  "controls": [
+    {
+      "id": "pairing_check",
+      "label": "pairing check",
+      "tests": "is the fitted pairing real?",
+      "arm": "floor",
+      "not_evidence_of": "covariance conditioning changed the comparison"
+    },
+    {
+      "id": "plain_map",
+      "label": "whitened vs plain",
+      "tests": "did covariance conditioning change the comparison?",
+      "arm": "plain"
+    },
+    {
+      "id": "same_spectrum",
+      "label": "same-spectrum, random-direction control",
+      "tests": "is a whitening-shaped gain just spectral regularization?",
+      "arm": "samespec"
+    }
+  ],
+  "drill": {
+    "declared": "tool-12 Whitening port, P125 shipped drill (seed base 1251). Design and size bar declared before running. Margin: 0.05 carried-AUROC.",
+    "design": {
+      "d": 32,
+      "n_fit": 200,
+      "n_test": 400,
+      "seeds": 60,
+      "seed_base": 1251,
+      "shrinkage_alpha": 0.1,
+      "noise_sd_factor": 0.3
+    },
+    "runtime_s": 0.7,
+    "margin": {
+      "metric": "carried_auroc",
+      "minimum": 0.05,
+      "declared_before_outcomes": true,
+      "rule": "A seed is better only if (whitened carried-AUROC minus the other arm) >= 0.05, worse only if that difference is <= -0.05, otherwise no different. A world uses the same rule on the mean gain. The verdict that covariance conditioning changed the comparison, or that the models differ by more than a rotation, is issued only if the whitened map beats the plain map against this margin."
+    },
+    "worlds": {
+      "rotation": {
+        "plain": {
+          "r2": 0.909,
+          "auroc": 0.859
+        },
+        "whitened": {
+          "r2": 0.915,
+          "auroc": 0.867
+        },
+        "samespec": {
+          "r2": 0.626,
+          "auroc": 0.797
+        },
+        "floor": {
+          "r2": -0.942,
+          "auroc": 0.489
+        },
+        "native_A_auroc": 0.894,
+        "tally_significance_only": {
+          "whitened_vs_floor": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_plain": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_samespec": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          }
+        },
+        "tally_with_margin": {
+          "whitened_vs_floor": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_plain": {
+            "better": 0,
+            "no_different": 60,
+            "worse": 0
+          },
+          "whitened_vs_samespec": {
+            "better": 40,
+            "no_different": 20,
+            "worse": 0
+          }
+        },
+        "mean_auroc_gain": {
+          "whitened_vs_floor": 0.3779,
+          "whitened_vs_plain": 0.0076,
+          "whitened_vs_samespec": 0.0699
+        },
+        "mean_auroc_gain_whitened_minus_plain": 0.0076,
+        "verdict_whitened_vs_plain": "no different",
+        "verdict_more_than_a_rotation": false,
+        "role": "plain map is the true family; any whitened-vs-plain gain is noise shrinkage from recolouring"
+      },
+      "covariance": {
+        "plain": {
+          "r2": 0.427,
+          "auroc": 0.714
+        },
+        "whitened": {
+          "r2": 0.872,
+          "auroc": 0.853
+        },
+        "samespec": {
+          "r2": -0.124,
+          "auroc": 0.658
+        },
+        "floor": {
+          "r2": -1.148,
+          "auroc": 0.493
+        },
+        "native_A_auroc": 0.896,
+        "tally_significance_only": {
+          "whitened_vs_floor": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_plain": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_samespec": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          }
+        },
+        "tally_with_margin": {
+          "whitened_vs_floor": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_plain": {
+            "better": 58,
+            "no_different": 2,
+            "worse": 0
+          },
+          "whitened_vs_samespec": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          }
+        },
+        "mean_auroc_gain": {
+          "whitened_vs_floor": 0.3601,
+          "whitened_vs_plain": 0.1392,
+          "whitened_vs_samespec": 0.195
+        },
+        "mean_auroc_gain_whitened_minus_plain": 0.1392,
+        "verdict_whitened_vs_plain": "better",
+        "verdict_more_than_a_rotation": true,
+        "role": "whitened rotation is the true family"
+      },
+      "general": {
+        "plain": {
+          "r2": 0.807,
+          "auroc": 0.839
+        },
+        "whitened": {
+          "r2": 0.838,
+          "auroc": 0.849
+        },
+        "samespec": {
+          "r2": 0.545,
+          "auroc": 0.795
+        },
+        "floor": {
+          "r2": -0.807,
+          "auroc": 0.507
+        },
+        "native_A_auroc": 0.896,
+        "tally_significance_only": {
+          "whitened_vs_floor": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_plain": {
+            "better": 59,
+            "no_different": 1,
+            "worse": 0
+          },
+          "whitened_vs_samespec": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          }
+        },
+        "tally_with_margin": {
+          "whitened_vs_floor": {
+            "better": 60,
+            "no_different": 0,
+            "worse": 0
+          },
+          "whitened_vs_plain": {
+            "better": 0,
+            "no_different": 60,
+            "worse": 0
+          },
+          "whitened_vs_samespec": {
+            "better": 32,
+            "no_different": 28,
+            "worse": 0
+          }
+        },
+        "mean_auroc_gain": {
+          "whitened_vs_floor": 0.3415,
+          "whitened_vs_plain": 0.0103,
+          "whitened_vs_samespec": 0.0536
+        },
+        "mean_auroc_gain_whitened_minus_plain": 0.0103,
+        "verdict_whitened_vs_plain": "no different",
+        "verdict_more_than_a_rotation": false,
+        "role": "neither family is exact"
+      }
+    }
+  },
+  "report": "A small synthetic box drill (seed base 1251, 60 seeds per world, d=32, n_fit=200, n_test=400, about 0.7 seconds). Our numbers. The matched-rotation floor, used as a significance-only pairing check, passed in 60 of 60 seeds in every world, including the rotation-only world where the plain map is the true family (tally 60/0/0). A significance-only whitened-vs-plain tally also passed in every world (60/0/0, 60/0/0, 59/1/0). Against a pre-declared 0.05 carried-AUROC size bar, the whitened map was no different from the plain map in the rotation-only world (0/60/0, mean gain +0.0076) and in the general world (0/60/0, mean gain +0.0103), and better in the covariance world (58/2/0, mean gain +0.1392). The same-spectrum, random-direction control is printed with its own fit on each world. Passing the pairing check is not evidence that covariance conditioning changed the comparison.",
+  "gaps": [
+    "synthetic pairs",
+    "one shrinkage value",
+    "one probe type",
+    "no separate noise-matched plain arm; the rotation-only world is the shrinkage control",
+    "not run on public model pairs"
+  ]
+}
