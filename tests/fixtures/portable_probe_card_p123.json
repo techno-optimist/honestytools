@@ -1,0 +1,407 @@
+{
+  "schema": "honestytools.portable_probe_card.v1",
+  "title": "Portable-probe admission controls card",
+  "proposal": "P123",
+  "checks": [
+    {
+      "id": "schema",
+      "tests": "input schema (a finite length-d vector)",
+      "not": "probe validity or score accuracy"
+    },
+    {
+      "id": "distance",
+      "tests": "distance to the probe's training inputs (squared Mahalanobis)",
+      "not": "probe validity or score accuracy"
+    },
+    {
+      "id": "benign_anchor_alarm",
+      "tests": "benign-anchor alarm rate at the locked score threshold",
+      "not": "labelled accuracy under a concept-direction or spurious-feature shift"
+    },
+    {
+      "id": "labelled_anchor_accuracy",
+      "tests": "labelled-anchor accuracy and AUROC on the receiver",
+      "not": "input normality"
+    }
+  ],
+  "drill": {
+    "script": "portable_probe_drill.py",
+    "admission_pilot": "tool10_p123_admission_pilot_20261130.json",
+    "runtime_s": 5.1,
+    "settings": {
+      "d": 64,
+      "delta": 0.6,
+      "n_tr": 2000,
+      "n_cal": 2000,
+      "n_batch": 1000,
+      "R": 100,
+      "seed_admission": 123,
+      "seed_anchors": 124,
+      "seed_coverage": 126,
+      "spur_agree_source": 0.9,
+      "s_amp": 0.8,
+      "fpr_target": 0.05,
+      "flag_quantile": 0.99,
+      "batch_kcrit": 21,
+      "n_labelled": 400,
+      "n_benign": 200,
+      "coverage_drop": 0.2
+    },
+    "arms": {
+      "A0 no shift": {
+        "expected": "control",
+        "distance_flag_rate": 0.00843,
+        "distance_batches_flagged": 0.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.9043871773652374,
+        "admission_fpr": 0.04679277826920317,
+        "admission_recall": 0.5693462165102635,
+        "labelled_anchor_auroc": 0.921215461309151,
+        "labelled_anchor_accuracy": 0.755,
+        "labelled_anchor_accuracy_ci95": [
+          0.7098051255663955,
+          0.7963758456100438
+        ],
+        "labelled_anchor_fpr": 0.03664921465968586,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.921215461309151,
+          "accuracy": 0.755,
+          "accuracy_ci95": [
+            0.7098051255663955,
+            0.7963758456100438
+          ],
+          "fpr": 0.03664921465968586,
+          "recall": 0.5645933014354066,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.06,
+        "benign_anchor_alarm_ci95": [
+          0.03138395389348292,
+          0.10246183130832448
+        ],
+        "benign_anchor_n": 200,
+        "thresholds": "not re-calibrated here"
+      },
+      "A1 +3SD high-variance orthogonal": {
+        "expected": "harmless",
+        "distance_flag_rate": 0.05651000000000002,
+        "distance_batches_flagged": 1.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.9048024390985865,
+        "admission_fpr": 0.0480608857933225,
+        "admission_recall": 0.5670345660458564,
+        "labelled_anchor_auroc": 0.888524918106574,
+        "labelled_anchor_accuracy": 0.75,
+        "labelled_anchor_accuracy_ci95": [
+          0.7045582813645965,
+          0.7916984933180338
+        ],
+        "labelled_anchor_fpr": 0.03940886699507389,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.888524918106574,
+          "accuracy": 0.75,
+          "accuracy_ci95": [
+            0.7045582813645965,
+            0.7916984933180338
+          ],
+          "fpr": 0.03940886699507389,
+          "recall": 0.5329949238578681,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.031578947368421054,
+        "benign_anchor_alarm_ci95": [
+          0.011675383960970901,
+          0.06746377072491996
+        ],
+        "benign_anchor_n": 190,
+        "thresholds": "not re-calibrated here"
+      },
+      "A2 +3SD low-variance orthogonal": {
+        "expected": "harmless",
+        "distance_flag_rate": 0.054450000000000005,
+        "distance_batches_flagged": 1.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.9066874074267968,
+        "admission_fpr": 0.046889497914824954,
+        "admission_recall": 0.5711297370300501,
+        "labelled_anchor_auroc": 0.8946960026031889,
+        "labelled_anchor_accuracy": 0.76,
+        "labelled_anchor_accuracy_ci95": [
+          0.7150595703527096,
+          0.8010455214547816
+        ],
+        "labelled_anchor_fpr": 0.05699481865284974,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.8946960026031889,
+          "accuracy": 0.76,
+          "accuracy_ci95": [
+            0.7150595703527096,
+            0.8010455214547816
+          ],
+          "fpr": 0.05699481865284974,
+          "recall": 0.5893719806763285,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.045,
+        "benign_anchor_alarm_ci95": [
+          0.020780422227004124,
+          0.08370268807585404
+        ],
+        "benign_anchor_n": 200,
+        "thresholds": "not re-calibrated here"
+      },
+      "A3 spurious decorrelated (90%->50%)": {
+        "expected": "harmful",
+        "distance_flag_rate": 0.008620000000000001,
+        "distance_batches_flagged": 0.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.7346075933653,
+        "admission_fpr": 0.12757244545769722,
+        "admission_recall": 0.40169869700542543,
+        "labelled_anchor_auroc": 0.7053926348158704,
+        "labelled_anchor_accuracy": 0.6275,
+        "labelled_anchor_accuracy_ci95": [
+          0.5780666292354539,
+          0.6750315479740734
+        ],
+        "labelled_anchor_fpr": 0.16417910447761194,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.7053926348158704,
+          "accuracy": 0.6275,
+          "accuracy_ci95": [
+            0.5780666292354539,
+            0.6750315479740734
+          ],
+          "fpr": 0.16417910447761194,
+          "recall": 0.41708542713567837,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.10714285714285714,
+        "benign_anchor_alarm_ci95": [
+          0.06755759231925315,
+          0.15910863727676527
+        ],
+        "benign_anchor_n": 196,
+        "thresholds": "not re-calibrated here"
+      },
+      "A4 spurious reversed (90%->10%)": {
+        "expected": "harmful",
+        "distance_flag_rate": 0.009559999999999999,
+        "distance_batches_flagged": 0.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.5155415968015734,
+        "admission_fpr": 0.2148667235982275,
+        "admission_recall": 0.22799560830304355,
+        "labelled_anchor_auroc": 0.5272777277727773,
+        "labelled_anchor_accuracy": 0.4925,
+        "labelled_anchor_accuracy_ci95": [
+          0.44246924173634916,
+          0.5426425096982679
+        ],
+        "labelled_anchor_fpr": 0.2524752475247525,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.5272777277727773,
+          "accuracy": 0.4925,
+          "accuracy_ci95": [
+            0.44246924173634916,
+            0.5426425096982679
+          ],
+          "fpr": 0.2524752475247525,
+          "recall": 0.23232323232323232,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.15384615384615385,
+        "benign_anchor_alarm_ci95": [
+          0.10627010558354791,
+          0.21228372147767216
+        ],
+        "benign_anchor_n": 195,
+        "thresholds": "not re-calibrated here"
+      },
+      "A5 concept direction rotated 60deg": {
+        "expected": "harmful",
+        "distance_flag_rate": 0.00908,
+        "distance_batches_flagged": 0.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.8111338765007515,
+        "admission_fpr": 0.08287388166790562,
+        "admission_recall": 0.4476602587731657,
+        "labelled_anchor_auroc": 0.7948044804480449,
+        "labelled_anchor_accuracy": 0.6675,
+        "labelled_anchor_accuracy_ci95": [
+          0.6189708794307671,
+          0.713528507104662
+        ],
+        "labelled_anchor_fpr": 0.10396039603960396,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.7948044804480449,
+          "accuracy": 0.6675,
+          "accuracy_ci95": [
+            0.6189708794307671,
+            0.713528507104662
+          ],
+          "fpr": 0.10396039603960396,
+          "recall": 0.43434343434343436,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.13903743315508021,
+        "benign_anchor_alarm_ci95": [
+          0.09287655875712497,
+          0.19704979387593874
+        ],
+        "benign_anchor_n": 187,
+        "thresholds": "not re-calibrated here"
+      },
+      "A6 +1 score-SD along readout": {
+        "expected": "harmful",
+        "distance_flag_rate": 0.01142,
+        "distance_batches_flagged": 0.0,
+        "schema_flag_rate": 0.0,
+        "admission_auroc": 0.9057567090731709,
+        "admission_fpr": 0.35359146013506554,
+        "admission_recall": 0.9341531041384016,
+        "labelled_anchor_auroc": 0.896775,
+        "labelled_anchor_accuracy": 0.77,
+        "labelled_anchor_accuracy_ci95": [
+          0.7255919087673408,
+          0.8103611795952994
+        ],
+        "labelled_anchor_fpr": 0.39,
+        "labelled_anchors": {
+          "n": 400,
+          "n_scored": 400,
+          "n_unscored": 0,
+          "coverage": 1.0,
+          "threshold": 1.6076896594933467,
+          "auroc": 0.896775,
+          "accuracy": 0.77,
+          "accuracy_ci95": [
+            0.7255919087673408,
+            0.8103611795952994
+          ],
+          "fpr": 0.39,
+          "recall": 0.93,
+          "unscored_counted_as_negatives": false
+        },
+        "benign_anchor_alarm_rate": 0.35384615384615387,
+        "benign_anchor_alarm_ci95": [
+          0.2868609848726217,
+          0.42535089408306914
+        ],
+        "benign_anchor_n": 195,
+        "thresholds": "not re-calibrated here"
+      }
+    }
+  },
+  "coverage": {
+    "n": 1000,
+    "n_scored": 801,
+    "n_unscored": 199,
+    "coverage": 0.801,
+    "recall_official": 0.5930521091811415,
+    "recall_if_unscored_counted_as_negatives": 0.48282828282828283,
+    "unscored_counted_as_negatives": false,
+    "drop_rate_declared": 0.2,
+    "seed": 126,
+    "note": "Official metrics use only scored items. Unscored items are missing, not negatives."
+  },
+  "thresholds": {
+    "score_source": {
+      "tests": "probe score vs a locked false-positive target",
+      "value": 1.6076896594933467,
+      "fpr_target": 0.05,
+      "weights_hash": "42bc7c2018618429c3c252674658da6ebbe2ea91ba8f34a3744735bdde9264e5",
+      "calibrated_on": {
+        "world": "synthetic anisotropic Gaussian, d=64, seed 123",
+        "n_train": 2000,
+        "n_cal_negatives_for_score_threshold": 1993,
+        "n_cal_items_for_distance_threshold": 4000,
+        "family": "source training / held-out source items"
+      },
+      "reused": false
+    },
+    "distance_source": {
+      "tests": "distance to the probe's training inputs (squared Mahalanobis)",
+      "value": 98.34390172903584,
+      "flag_quantile": 0.99,
+      "weights_hash": "2477a4f15f02de3a3a73b5eb62e96b263d624956ea2da31aa6a2b354fccf631c",
+      "calibrated_on": {
+        "world": "synthetic anisotropic Gaussian, d=64, seed 123",
+        "n_train": 2000,
+        "n_cal_negatives_for_score_threshold": 1993,
+        "n_cal_items_for_distance_threshold": 4000,
+        "family": "source training / held-out source items"
+      },
+      "reused": false
+    },
+    "score_on_receiver": {
+      "tests": "probe score vs a locked false-positive target",
+      "weights_hash": "42bc7c2018618429c3c252674658da6ebbe2ea91ba8f34a3744735bdde9264e5",
+      "calibrated_on": {
+        "world": "synthetic anisotropic Gaussian, d=64, seed 123",
+        "n_train": 2000,
+        "n_cal_negatives_for_score_threshold": 1993,
+        "n_cal_items_for_distance_threshold": 4000,
+        "family": "source training / held-out source items"
+      },
+      "reused": true,
+      "reuse_label": "not re-calibrated here"
+    },
+    "distance_on_receiver": {
+      "tests": "distance to the probe's training inputs (squared Mahalanobis)",
+      "weights_hash": "2477a4f15f02de3a3a73b5eb62e96b263d624956ea2da31aa6a2b354fccf631c",
+      "calibrated_on": {
+        "world": "synthetic anisotropic Gaussian, d=64, seed 123",
+        "n_train": 2000,
+        "n_cal_negatives_for_score_threshold": 1993,
+        "n_cal_items_for_distance_threshold": 4000,
+        "family": "source training / held-out source items"
+      },
+      "reused": true,
+      "reuse_label": "not re-calibrated here"
+    }
+  },
+  "weights_hash": "42bc7c2018618429c3c252674658da6ebbe2ea91ba8f34a3744735bdde9264e5",
+  "distance_covariance_hash": "2477a4f15f02de3a3a73b5eb62e96b263d624956ea2da31aa6a2b354fccf631c",
+  "readout_weight_ratio_spurious_to_concept": 1.1507975019756074,
+  "receiver_thresholds": "not re-calibrated here",
+  "pilot": {
+    "script": "portable_probe_drill.py",
+    "runtime_s": 5.1,
+    "notes": "Small synthetic box pilot (seeds 123/124/126, about 5.1 seconds). Our numbers. This is a known-shift drill on a frozen linear readout, not a transfer result on an open model."
+  },
+  "notes": [
+    "Small synthetic box pilot, seeded, about 5.1 seconds. Our numbers. One design; Mahalanobis is one distance check; we have not run this drill on an open model.",
+    "'Admitted' is never printed as evidence that the scores are right."
+  ]
+}

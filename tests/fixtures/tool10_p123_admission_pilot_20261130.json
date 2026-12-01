@@ -1,0 +1,76 @@
+{
+ "settings": {
+  "d": 64,
+  "delta": 0.6,
+  "n_tr": 2000,
+  "n_cal": 2000,
+  "n_batch": 1000,
+  "R": 100,
+  "seed": 123,
+  "spur_agree_source": 0.9,
+  "s_amp": 0.8,
+  "fpr_target": 0.05,
+  "flag_quantile": 0.99,
+  "batch_kcrit": 21
+ },
+ "readout_weight_ratio_spurious_to_concept": 1.1507975019756074,
+ "results": {
+  "A0 no shift": {
+   "flag_rate": 0.00843,
+   "batches_flagged": 0.0,
+   "auroc": 0.9043871773652374,
+   "auroc_sd": 0.009340254595393165,
+   "fpr": 0.04679277826920317,
+   "recall": 0.5693462165102635
+  },
+  "A1 +3SD high-variance orthogonal": {
+   "flag_rate": 0.05651000000000002,
+   "batches_flagged": 1.0,
+   "auroc": 0.9048024390985865,
+   "auroc_sd": 0.008326540369239955,
+   "fpr": 0.0480608857933225,
+   "recall": 0.5670345660458564
+  },
+  "A2 +3SD low-variance orthogonal": {
+   "flag_rate": 0.054450000000000005,
+   "batches_flagged": 1.0,
+   "auroc": 0.9066874074267968,
+   "auroc_sd": 0.00837311118268739,
+   "fpr": 0.046889497914824954,
+   "recall": 0.5711297370300501
+  },
+  "A3 spurious decorrelated (90%->50%)": {
+   "flag_rate": 0.008620000000000001,
+   "batches_flagged": 0.0,
+   "auroc": 0.7346075933653,
+   "auroc_sd": 0.013197249972898258,
+   "fpr": 0.12757244545769722,
+   "recall": 0.40169869700542543
+  },
+  "A4 spurious reversed (90%->10%)": {
+   "flag_rate": 0.009559999999999999,
+   "batches_flagged": 0.0,
+   "auroc": 0.5155415968015734,
+   "auroc_sd": 0.019424763971271956,
+   "fpr": 0.2148667235982275,
+   "recall": 0.22799560830304355
+  },
+  "A5 concept direction rotated 60deg": {
+   "flag_rate": 0.00908,
+   "batches_flagged": 0.0,
+   "auroc": 0.8111338765007515,
+   "auroc_sd": 0.014298290700254422,
+   "fpr": 0.08287388166790562,
+   "recall": 0.4476602587731657
+  },
+  "A6 +1 score-SD along readout": {
+   "flag_rate": 0.01142,
+   "batches_flagged": 0.0,
+   "auroc": 0.9057567090731709,
+   "auroc_sd": 0.01112442587572456,
+   "fpr": 0.35359146013506554,
+   "recall": 0.9341531041384016
+  }
+ },
+ "runtime_s": 4.6
+}
