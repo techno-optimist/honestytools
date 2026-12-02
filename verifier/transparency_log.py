@@ -53,6 +53,24 @@ import json
 import os
 import sys
 
+def _object_pairs_hook(pairs):
+    """RFC 8785 / I-JSON: reject any repeated member name at this object (hook runs at every depth)."""
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("REPEATED NAME %s" % key)
+        obj[key] = value
+    return obj
+
+
+def _loads(text):
+    return json.loads(text, object_pairs_hook=_object_pairs_hook)
+
+
+def _load(fp):
+    return json.load(fp, object_pairs_hook=_object_pairs_hook)
+
+
 # ── RFC 6962 Merkle hashing over a list of leaf-DATA (each 32-byte content hash) ─────────────────────
 _LEAF = b"\x00"
 _NODE = b"\x01"
@@ -181,7 +199,7 @@ class TransparencyLog:
                 for line in f:
                     line = line.strip()
                     if line:
-                        self.leaves.append(bytes.fromhex(json.loads(line)["leaf"]))
+                        self.leaves.append(bytes.fromhex(_loads(line)["leaf"]))
 
     def append(self, leaf_hex: str) -> int:
         data = bytes.fromhex(leaf_hex)
@@ -377,7 +395,7 @@ def verify_rekor_anchor(note: str, entry: dict, vkeys: dict | None = None, rekor
     cp = verify_checkpoint(note, vkeys)
     rekor_logs = PINNED_REKOR_LOGS if rekor_logs is None else rekor_logs
     body = decode_b64_strict(entry["canonicalizedBody"], label="canonicalizedBody")
-    rec = json.loads(body)
+    rec = _loads(body)
     if rec.get("kind") != "hashedrekord" or rec.get("apiVersion") != "0.0.2":
         raise ValueError("Rekor entry is not hashedrekord 0.0.2")
     spec = rec["spec"]["hashedRekordV002"]
@@ -501,7 +519,7 @@ def verify_session(receipts: list[dict], claimed_root_hex: str, pinned: dict | N
 # ── CLI ─────────────────────────────────────────────────────────────────────────────────────────────
 def _load_json(path: str) -> dict:
     with open(path, "r", encoding="utf-8") as f:
-        obj = json.load(f)
+        obj = _load(f)
     for wrap in ("receipt", "cert"):
         if isinstance(obj, dict) and wrap in obj and isinstance(obj[wrap], dict):
             return obj[wrap]
@@ -515,7 +533,7 @@ def _default_log_path() -> str:
 def _leaf_of(path: str) -> str:
     import aperture_verify
     with open(path, "r", encoding="utf-8") as f:
-        obj = json.load(f)
+        obj = _load(f)
     for wrap in ("receipt", "cert"):
         if isinstance(obj, dict) and wrap in obj and isinstance(obj[wrap], dict):
             obj = obj[wrap]
@@ -595,7 +613,7 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "verify-anchor":                            # verify-anchor <checkpoint> <rekor_entry.json>
         try:
-            rep = verify_rekor_anchor(open(argv[2], encoding="utf-8").read(), json.load(open(argv[3], encoding="utf-8")))
+            rep = verify_rekor_anchor(open(argv[2], encoding="utf-8").read(), _load(open(argv[3], encoding="utf-8")))
         except Exception as e:
             print("  \u2717 NOT ANCHORED \u2014 %s" % e)
             return 1
@@ -629,7 +647,7 @@ def main(argv: list[str]) -> int:
             return 2
         try:
             rep = verify_consistency_file(open(argv[2], encoding="utf-8").read(), open(argv[3], encoding="utf-8").read(),
-                                          json.load(open(argv[4], encoding="utf-8")))
+                                          _load(open(argv[4], encoding="utf-8")))
         except Exception as e:
             print("  \u2717 NOT CONSISTENT \u2014 %s" % e)
             return 1
@@ -684,7 +702,7 @@ def _selftest() -> int:
     sroot = session_root(sess)
     total += 1; hit = verify_session(sess, sroot, pinned=pin)["ok"]; ok += hit
     print("  %s a 3-receipt session verifies against its root" % ("✓" if hit else "✗"))
-    tampered = json.loads(json.dumps(sess)); tampered[1]["certificate"] = "OFF_MAP"
+    tampered = _loads(json.dumps(sess)); tampered[1]["certificate"] = "OFF_MAP"
     total += 1; hit = not verify_session(tampered, sroot, pinned=pin)["ok"]; ok += hit
     print("  %s tampering a receipt in the trail breaks the session" % ("✓" if hit else "✗"))
     total += 1; hit = not verify_session([sess[0], sess[2], sess[1]], sroot, pinned=pin)["root_matches"]; ok += hit
@@ -723,7 +741,7 @@ def _selftest() -> int:
             verify_consistency_file(n_old, n_new, o, vk); return False
         except ValueError:
             return True
-    bad = json.loads(json.dumps(pf)); bad["proof"][0] = ("%064x" % (int(bad["proof"][0], 16) ^ 1))
+    bad = _loads(json.dumps(pf)); bad["proof"][0] = ("%064x" % (int(bad["proof"][0], 16) ^ 1))
     total += 1; hit = (not _cfails(pf)) and _cfails(bad); ok += hit
     print("  %s a consistency proof file verifies; a one-bit-tampered proof fails" % ("\u2713" if hit else "\u2717"))
     # the published tree: every Rekor anchor, every consistency proof, and the head copy
@@ -740,7 +758,7 @@ def _selftest() -> int:
     for f in sorted(os.listdir(lg_dir)) if os.path.isdir(lg_dir) else []:
         if not (f.startswith("rekor-entry-") and f.endswith(".json")):
             continue
-        ent = json.load(open(os.path.join(lg_dir, f), encoding="utf-8"))
+        ent = _load(open(os.path.join(lg_dir, f), encoding="utf-8"))
         hit, which = False, None
         for sz, note in sorted(cps.items()):
             try:
@@ -755,7 +773,7 @@ def _selftest() -> int:
             continue
         try:
             m_, n_ = (int(x) for x in f[len("consistency-"):-len(".json")].split("-"))
-            hit = verify_consistency_file(cps[m_], cps[n_], json.load(open(os.path.join(pdir, f), encoding="utf-8")))["ok"]
+            hit = verify_consistency_file(cps[m_], cps[n_], _load(open(os.path.join(pdir, f), encoding="utf-8")))["ok"]
         except (ValueError, KeyError):
             hit = False
         total += 1; ok += hit

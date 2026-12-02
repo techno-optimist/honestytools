@@ -208,5 +208,112 @@ class Anchor(unittest.TestCase):
                     rr = _run("verify_cosignatures.py", fp)
                     self.assertEqual(rr.returncode, 1, (idx, tag, rr.stdout, rr.stderr))
 
+
+
+class RepeatedNames(unittest.TestCase):
+    """P137: a repeated JSON member name is rejected at any nesting depth; originals still load."""
+
+    def setUp(self):
+        self.v = _imp("aperture_verify")
+
+    def _dup_text(self, first_key, first_val="ALTERED"):
+        raw = open(os.path.join(FIX, "read_db8f162c66c3.json"), encoding="utf-8").read()
+        token = json.dumps(first_key)
+        idx = raw.find(token)
+        self.assertGreaterEqual(idx, 0, "key %r not in fixture text" % first_key)
+        return raw[:idx] + token + ":" + json.dumps(first_val) + "," + raw[idx:]
+
+    def test_loads_rejects_top_level_and_nested_fixture(self):
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads(open(os.path.join(FIX, "duplicate_name.json"), encoding="utf-8").read())
+        self.assertIn("REPEATED NAME advice", str(cm.exception))
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads(open(os.path.join(FIX, "duplicate_name_nested.json"), encoding="utf-8").read())
+        self.assertIn("REPEATED NAME pub", str(cm.exception))
+
+    def test_load_file_and_cli_reject_duplicate_on_real_receipt_text(self):
+        # D1: altered first copy of a signed field; last-wins would still have verified.
+        text = self._dup_text("advice")
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads(text)
+        self.assertIn("REPEATED NAME advice", str(cm.exception))
+        path = os.path.join(FIX, "duplicate_name_altered_first.json")
+        open(path, "w", encoding="utf-8").write(text)
+        try:
+            r = _run("aperture_verify.py", "verify", path)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("REPEATED NAME advice", r.stdout + r.stderr)
+        self.assertIn("NOT VERIFIED", r.stdout)
+        self.assertNotIn("unaltered", r.stdout)
+
+    def test_nested_signature_pub_and_whole_signature_block(self):
+        raw = open(os.path.join(FIX, "read_db8f162c66c3.json"), encoding="utf-8").read()
+        sig_at = raw.find('"signature"')
+        pub_at = raw.find('"pub"', sig_at)
+        self.assertGreaterEqual(pub_at, 0)
+        text_pub = raw[:pub_at] + '"pub":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",' + raw[pub_at:]
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads(text_pub)
+        self.assertIn("REPEATED NAME pub", str(cm.exception))
+        text_sig = raw[:sig_at] + '"signature":{"alg":"ed25519","pub":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","sig":"A"},' + raw[sig_at:]
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads(text_sig)
+        self.assertIn("REPEATED NAME signature", str(cm.exception))
+
+    def test_original_fixtures_still_load_and_verify(self):
+        if not HAVE_CRYPTO:
+            self.skipTest("needs cryptography")
+        for name, leaf in LEAVES.items():
+            raw = open(os.path.join(FIX, name), encoding="utf-8").read()
+            self.v.loads(raw)  # envelope may wrap the receipt; parse must not raise
+            obj = self.v._load(os.path.join(FIX, name))
+            rep = self.v.verify_receipt(obj)
+            self.assertTrue(rep["ok"], name)
+            self.assertEqual(rep["leaf"], leaf, name)
+
+    def test_transparency_log_rejects_repeated_name_in_json(self):
+        tl = _imp("transparency_log")
+        with self.assertRaises(ValueError) as cm:
+            tl._loads('{"leaf":"00","leaf":"11"}')
+        self.assertIn("REPEATED NAME leaf", str(cm.exception))
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "needs node")
+    def test_widget_parseKeepNums_rejects_duplicate_and_accepts_fixture(self):
+        widget = os.path.join(ROOT, "verify_widget.js")
+        src = open(widget, encoding="utf-8").read()
+        start = src.index("function parseKeepNums")
+        end = src.index("function canon")
+        core = src[start:end]
+        js = (
+            "const fs = require('fs');\n"
+            + core
+            + "\nconst cases = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+            + "const out = [];\n"
+            + "for (const c of cases) {\n"
+            + "  try { parseKeepNums(c.text); out.push({ok: true, reason: null}); }\n"
+            + "  catch (e) { out.push({ok: false, reason: (e && e.message) ? e.message : String(e)}); }\n"
+            + "}\n"
+            + "process.stdout.write(JSON.stringify(out));\n"
+        )
+        cases = [
+            {"text": open(os.path.join(FIX, "read_db8f162c66c3.json"), encoding="utf-8").read()},
+            {"text": open(os.path.join(FIX, "duplicate_name.json"), encoding="utf-8").read()},
+            {"text": open(os.path.join(FIX, "duplicate_name_nested.json"), encoding="utf-8").read()},
+            {"text": self._dup_text("advice")},
+        ]
+        r = subprocess.run(["node", "-e", js], input=json.dumps(cases), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertTrue(out[0]["ok"], out[0])
+        self.assertFalse(out[1]["ok"])
+        self.assertIn("REPEATED NAME advice", out[1]["reason"])
+        self.assertFalse(out[2]["ok"])
+        self.assertIn("REPEATED NAME pub", out[2]["reason"])
+        self.assertFalse(out[3]["ok"])
+        self.assertIn("REPEATED NAME advice", out[3]["reason"])
+
 if __name__ == "__main__":
     unittest.main()

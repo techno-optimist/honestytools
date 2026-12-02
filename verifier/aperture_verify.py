@@ -67,6 +67,27 @@ class VerifyError(Exception):
     """Raised when a receipt fails verification — the message states exactly why."""
 
 
+
+def _object_pairs_hook(pairs):
+    """RFC 8785 / I-JSON: reject any repeated member name at this object (hook runs at every depth)."""
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise VerifyError("REPEATED NAME %s" % key)
+        obj[key] = value
+    return obj
+
+
+def loads(text):
+    """json.loads that fails on a repeated field name at any nesting depth."""
+    return json.loads(text, object_pairs_hook=_object_pairs_hook)
+
+
+def load(fp):
+    """json.load that fails on a repeated field name at any nesting depth."""
+    return json.load(fp, object_pairs_hook=_object_pairs_hook)
+
+
 def canonical_body(obj: dict) -> bytes:
     """The exact bytes that were signed: the object minus the unsigned fields, canonicalized."""
     body = {k: v for k, v in obj.items() if k not in _UNSIGNED_FIELDS}
@@ -130,7 +151,7 @@ def verify_receipt(obj: dict, *, pinned: dict | None = None) -> dict:
 # ── CLI ─────────────────────────────────────────────────────────────────────────────────────────────
 def _load(path: str) -> dict:
     with open(path, "r", encoding="utf-8") as f:
-        obj = json.load(f)
+        obj = load(f)
     # accept a raw receipt, or an API envelope {"receipt": {...}} / {"cert": {...}}
     for wrap in ("receipt", "cert", "read"):
         if isinstance(obj, dict) and wrap in obj and isinstance(obj[wrap], dict) and "signature" in obj[wrap]:
@@ -145,18 +166,18 @@ def _fetch(idc: str) -> dict:
         # read receipts and certificates both use 12-hex ids: try the read receipt first, then the cert
         try:
             with urllib.request.urlopen("%s/api/read/%s" % (SITE, idc), timeout=20) as r:
-                env = json.loads(r.read().decode("utf-8"))
+                env = loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 raise
             with urllib.request.urlopen("%s/api/cert/%s" % (SITE, idc), timeout=20) as r:
-                env = json.loads(r.read().decode("utf-8"))
+                env = loads(r.read().decode("utf-8"))
         url = None
     else:
         url = "%s/api/cert/%s" % (SITE, idc)
     if url is not None:
         with urllib.request.urlopen(url, timeout=20) as r:
-            env = json.loads(r.read().decode("utf-8"))
+            env = loads(r.read().decode("utf-8"))
     for wrap in ("receipt", "cert"):
         if isinstance(env, dict) and wrap in env and isinstance(env[wrap], dict):
             return env[wrap]

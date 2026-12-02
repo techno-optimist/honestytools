@@ -50,6 +50,9 @@
         if (text[i] === "}") { i++; return o; }
         for (;;) {
           ws(); var k = str(); ws(); i++;
+          if (Object.prototype.hasOwnProperty.call(o, k)) {
+            throw new Error("REPEATED NAME " + k);
+          }
           o[k] = val(); ws();
           if (text[i] === ",") { i++; continue; }
           i++; return o;
@@ -156,8 +159,14 @@
       tam.disabled = false;
       if (tamper) tam.textContent = "signature broken";
     } catch (e) {
+      var msg = (e && e.message) ? e.message : String(e);
+      if (String(msg).indexOf("REPEATED NAME") === 0) {
+        paint({ ok: false, reason: msg }, tamper);
+        if (tam) tam.disabled = false;
+        return;
+      }
       out.innerHTML =
-        '<span style="color:#e0566b">could not run here</span> — ' + ((e && e.message) ? e.message : e) +
+        '<span style="color:#e0566b">could not run here</span> — ' + msg +
         "\n\n  this needs WebCrypto Ed25519 (Chrome 137+, Safari 17+, Firefox 129+).\n" +
         "  the offline command below performs the identical check with no browser at all.";
     }

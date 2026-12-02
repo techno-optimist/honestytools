@@ -1,0 +1,1 @@
+{"id":"dup-nested","advice":"ok","signature":{"alg":"ed25519","pub":"FIRST","pub":"SECOND","sig":"AAA"}}
