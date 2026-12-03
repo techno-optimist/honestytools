@@ -145,6 +145,19 @@ the probe sets differ but the verdict happens to agree (checked 2026-11-25 with 
 1.4 without the two alphabet probes). If the tool line says DIFFERS, compare the receipt's `version`
 and `probes` with the current tool before reading DIVERGES as a wrong receipt.
 
+A REPLAYS checks less of the receipt than its wording suggests. `--check` compares only the verdict,
+the worst cell's null and stratum, and that cell's A* and adjusted p. When the verdict and worst cell
+agree but those numbers do not, it still exits 0 with "REPLAYS with different numbers", and that line
+blames a tool-version change even when the tool line says identical. It re-runs under the receipt's
+own `n_perm` and `alpha`, and the receipt is not signed. On two committed batteries
+(verifydomain-claims-147, prominence-people-v2), a fresh receipt replayed exactly; of nine planted
+edits, four were refused (verdict flipped, worst-cell null changed, one byte added to the battery,
+`battery_sha256` removed) and five exited 0 (the worst cell's A* and adjusted p edited, `tool_sha256`
+edited, `n_perm` halved, another cell's adjusted p edited, `alpha` edited; on prominence-people-v2,
+`alpha` 0.5 with the verdict rewritten to DISQUALIFIED replayed exactly) (checked 2026-12-03). Read
+exit 0 as "this verdict and worst cell follow from these bytes under the receipt's own settings", and
+check its numbers, `n_perm` and `alpha` yourself.
+
 A REPLAYS also reuses the tool's fixed permutation seed (20260724). The receipt does not record
 it and the command line has no flag to change it, so a replay shows the arithmetic repeats, not
 that the verdict is stable to the random draw. On the nine committed batteries, re-running under 20
