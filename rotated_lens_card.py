@@ -30,12 +30,28 @@ WHAT THIS CHECKS
   (d) CROSS-MODEL. Cross-model claims must include a chain check (A->B->C vs
       A->C).
 
+  (e) LAYER-CHOICE FIRMNESS (P168). Every grid cell is scored on validation, and
+      the card prints the plausible set: the cells within one binomial SE of the
+      validation pick, with their layer ranges and an on-edge flag. It prints how
+      often at least 1,000 bootstrap resamples of the validation swaps choose
+      each cell, and what each of at least 3 subject splits chooses. It prints
+      transfer at the pick with the test range across the plausible set and the
+      validation optimism (validation minus test at the pick), and a mean-key
+      control (the recipient's mean training key) beside the random and shuffled
+      rotations. "Layer X carries the key" is allowed only when the plausible set
+      is narrow (at most MAX_TIED_CELLS cells) and stable (the modal bootstrap
+      pick in at least MIN_MODAL_SHARE of resamples, and the same pick in every
+      split); otherwise the card says "layer not identified". The checker
+      recomputes the pick, the plausible set and the bootstrap counts from the
+      grid and rejects a card whose stated figures or claim do not follow.
+
 The ranking/threshold split (P64) is kept: AUROC and carried-threshold accuracy
 are credited separately. A 0.001 AUROC difference is not treated as a ranking
 gain (see MIN_RANKING_GAIN).
 
     python3 -B rotated_lens_card.py CARD.json
-    python3 -B rotated_lens_card.py --from-pilot PILOT.json
+    python3 -B rotated_lens_card.py --from-pilot PILOT.json [--with-firmness P168_PILOT.json]
+    python3 -B rotated_lens_card.py --firmness-from-pilot P168_PILOT.json
     python3 -B rotated_lens_card.py --check-html research.html --card CARD.json
 
 Stdlib only. Exit 0 if the card is complete and any credit it claims is
@@ -57,6 +73,13 @@ MIN_RANKING_GAIN = 0.005
 MIN_ACCURACY_GAIN = 0.01
 INTERCEPT_NEAR_ZERO = 0.01
 CEILING_AUROC = 0.999
+# P168 layer-choice firmness.
+MIN_BOOTSTRAP = 1000
+MIN_SPLITS = 3
+MAX_TIED_CELLS = 2  # "narrow": the pick plus at most one other cell within one SE
+MIN_MODAL_SHARE = 0.80  # "stable": modal bootstrap pick in at least 80% of resamples
+NOT_IDENTIFIED = "layer not identified"
+FIRMNESS_TOL = 0.0006
 TRANSFER_METHODS = {
     "heldout_transfer",
     "heldout_transfer_auroc",
@@ -319,6 +342,269 @@ def _scale_credit_ok(setting, intercept):
     return False, "no rotation-only vs rotation-plus-scale accuracy is shown"
 
 
+def _cell_layers(cell):
+    """'14-18' -> (14, 18): donor (source) layer, recipient (target) layer."""
+    m = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", str(cell))
+    if not m:
+        raise CardError("grid cell %r is not a layer pair like '14-18'" % (cell,))
+    return int(m.group(1)), int(m.group(2))
+
+
+def _split_label(split, index):
+    seed = split.get("seed") if isinstance(split, dict) else None
+    return "split %s" % (seed if seed is not None else index + 1)
+
+
+def evaluate_split(split, index, issues):
+    """Recompute one subject split's pick, plausible set and bootstrap agreement."""
+    label = _split_label(split, index)
+    if not isinstance(split, dict):
+        issues.append("P168: %s is not an object" % label)
+        return None
+    val = split.get("val")
+    if not isinstance(val, dict) or len(val) < 2:
+        issues.append("P168: %s: every grid cell must be scored on validation (val is missing or has under 2 cells)" % label)
+        return None
+    try:
+        scores = {str(c): _num(v, "%s val[%s]" % (label, c)) for c, v in val.items()}
+        layers = {c: _cell_layers(c) for c in scores}
+    except CardError as exc:
+        issues.append("P168: %s: %s" % (label, exc))
+        return None
+    if any(v < 0 or v > 1 for v in scores.values()):
+        issues.append("P168: %s: a validation score is not a rate in 0..1" % label)
+        return None
+    best = max(scores.values())
+    pick = split.get("pick")
+    if pick is None or str(pick) not in scores:
+        issues.append("P168: %s: pick is missing or not a grid cell" % label)
+        return None
+    pick = str(pick)
+    if scores[pick] < best - 1e-12:
+        issues.append(
+            "P168: %s: the stated pick %s scores %.4f on validation but the best cell scores %.4f"
+            % (label, pick, scores[pick], best)
+        )
+    se = split.get("val_se")
+    if se is None:
+        issues.append("P168: %s: val_se is missing" % label)
+        return None
+    se = _num(se, "%s val_se" % label)
+    if se <= 0:
+        issues.append("P168: %s: val_se must be positive" % label)
+        return None
+    plausible = sorted(c for c, v in scores.items() if v >= scores[pick] - se - 1e-12)
+    stated = split.get("plausible_set")
+    if not isinstance(stated, list) or not stated:
+        issues.append("P168: %s: the plausible set (cells within one SE of the pick) is not printed" % label)
+    elif sorted(str(c) for c in stated) != plausible:
+        issues.append(
+            "P168: %s: the stated plausible set has %d cells but the grid gives %d within one SE of the pick"
+            % (label, len(stated), len(plausible))
+        )
+    src_layers = sorted({layers[c][0] for c in plausible})
+    tgt_layers = sorted({layers[c][1] for c in plausible})
+    all_src = sorted({a for a, _ in layers.values()})
+    all_tgt = sorted({b for _, b in layers.values()})
+    pa, pb = layers[pick]
+    on_edge = pa in (all_src[0], all_src[-1]) or pb in (all_tgt[0], all_tgt[-1])
+    if split.get("on_edge") is not None and bool(split["on_edge"]) != on_edge:
+        issues.append("P168: %s: the stated on-edge flag does not match the grid" % label)
+
+    boot = split.get("bootstrap")
+    if not isinstance(boot, dict):
+        boot = {"n_resamples": None, "pick_freq": split.get("bootstrap_pick_freq")}
+    n_boot = boot.get("n_resamples")
+    freq = boot.get("pick_freq")
+    modal_cell, modal_share = None, None
+    try:
+        n_boot = int(n_boot)
+    except (TypeError, ValueError):
+        issues.append("P168: %s: bootstrap n_resamples is missing" % label)
+        n_boot = None
+    if n_boot is not None and n_boot < MIN_BOOTSTRAP:
+        issues.append("P168: %s: %d bootstrap resamples, need at least %d" % (label, n_boot, MIN_BOOTSTRAP))
+    if not isinstance(freq, dict) or not freq:
+        issues.append("P168: %s: bootstrap pick frequencies are missing" % label)
+    else:
+        try:
+            counts = {str(c): int(v) for c, v in freq.items()}
+        except (TypeError, ValueError):
+            counts = None
+            issues.append("P168: %s: bootstrap pick frequencies are not integers" % label)
+        if counts is not None:
+            unknown = [c for c in counts if c not in scores]
+            if unknown:
+                issues.append("P168: %s: bootstrap picks a cell that is not on the grid (%s)" % (label, unknown[0]))
+            if n_boot is not None and sum(counts.values()) != n_boot:
+                issues.append(
+                    "P168: %s: bootstrap counts add to %d, not the %d resamples stated"
+                    % (label, sum(counts.values()), n_boot)
+                )
+            if n_boot:
+                modal_cell, modal_n = max(counts.items(), key=lambda kv: kv[1])
+                modal_share = modal_n / float(n_boot)
+                pick_share = counts.get(pick, 0) / float(n_boot)
+                stated_share = boot.get("modal_share")
+                if stated_share is not None and abs(float(stated_share) - modal_share) > FIRMNESS_TOL:
+                    issues.append(
+                        "P168: %s: stated modal share %s does not match the counts (%.3f)"
+                        % (label, stated_share, modal_share)
+                    )
+            else:
+                pick_share = None
+    if modal_share is None:
+        pick_share = None
+
+    test_pick = split.get("test_pick")
+    optimism = None
+    if test_pick is None:
+        issues.append("P168: %s: transfer at the pick (test_pick) is missing" % label)
+    else:
+        test_pick = _num(test_pick, "%s test_pick" % label)
+        optimism = scores[pick] - test_pick
+        stated_opt = split.get("validation_optimism")
+        if stated_opt is not None and abs(float(stated_opt) - optimism) > FIRMNESS_TOL:
+            issues.append(
+                "P168: %s: stated validation optimism %s does not match validation minus test at the pick (%.4f)"
+                % (label, stated_opt, optimism)
+            )
+    rng = split.get("test_range_plausible")
+    if (
+        not isinstance(rng, (list, tuple))
+        or len(rng) != 2
+        or any(not isinstance(x, (int, float)) for x in rng)
+    ):
+        issues.append("P168: %s: the test range across the plausible set is missing" % label)
+    elif rng[0] > rng[1]:
+        issues.append("P168: %s: test range is reversed" % label)
+    elif test_pick is not None and not (rng[0] - 1e-9 <= test_pick <= rng[1] + 1e-9):
+        issues.append("P168: %s: transfer at the pick lies outside the stated range across the plausible set" % label)
+    test_cells = split.get("test")
+    if isinstance(test_cells, dict) and isinstance(rng, (list, tuple)) and len(rng) == 2:
+        try:
+            t_in = [float(test_cells[c]) for c in plausible]
+        except (KeyError, TypeError, ValueError):
+            t_in = None
+            issues.append("P168: %s: test scores are missing for some plausible cells" % label)
+        if t_in and (abs(min(t_in) - rng[0]) > FIRMNESS_TOL or abs(max(t_in) - rng[1]) > FIRMNESS_TOL):
+            issues.append("P168: %s: the stated test range does not match the test scores of the plausible set" % label)
+    if split.get("mean_key_at_pick") is None and split.get("mean_key_test_at_pick") is None:
+        issues.append("P168: %s: the mean-key control is missing" % label)
+        mean_key = None
+    else:
+        mean_key = _num(
+            split.get("mean_key_at_pick") if split.get("mean_key_at_pick") is not None else split.get("mean_key_test_at_pick"),
+            "%s mean_key_at_pick" % label,
+        )
+    return {
+        "label": label,
+        "seed": split.get("seed"),
+        "pick": pick,
+        "n_cells": len(scores),
+        "plausible_set": plausible,
+        "n_tied": len(plausible),
+        "donor_layers_tied": [src_layers[0], src_layers[-1]],
+        "recipient_layers_tied": [tgt_layers[0], tgt_layers[-1]],
+        "on_edge": on_edge,
+        "bootstrap_n": n_boot,
+        "bootstrap_modal_cell": modal_cell,
+        "bootstrap_modal_share": modal_share,
+        "bootstrap_pick_share": pick_share,
+        "transfer_at_pick": test_pick,
+        "test_range_plausible": list(rng) if isinstance(rng, (list, tuple)) else None,
+        "validation_optimism": optimism,
+        "mean_key_at_pick": mean_key,
+        "narrow": len(plausible) <= MAX_TIED_CELLS,
+        "stable_bootstrap": modal_share is not None and modal_share >= MIN_MODAL_SHARE and modal_cell == pick,
+    }
+
+
+def evaluate_firmness(block, validation_ceiling, issues, notes):
+    """P168: how firmly validation pins down the swap layers, and what the card may say about it."""
+    if not isinstance(block, dict):
+        issues.append(
+            "P168: layer_choice_firmness block is missing (plausible set, bootstrap pick frequency, "
+            "subject splits, mean-key control)"
+        )
+        return None
+    scope = block.get("scope")
+    if scope not in ("this_result", "companion_check"):
+        issues.append("P168: layer_choice_firmness.scope must be 'this_result' or 'companion_check'")
+    if not str(block.get("setup") or "").strip():
+        issues.append("P168: layer_choice_firmness.setup is missing (name the models, items and splits it was measured on)")
+    splits = block.get("splits")
+    if not isinstance(splits, list) or len(splits) < MIN_SPLITS:
+        issues.append(
+            "P168: %d subject splits, need at least %d"
+            % (len(splits) if isinstance(splits, list) else 0, MIN_SPLITS)
+        )
+        splits = splits if isinstance(splits, list) else []
+    reports = [evaluate_split(sp, i, issues) for i, sp in enumerate(splits)]
+    reports = [r for r in reports if r]
+    picks = [r["pick"] for r in reports]
+    modal_pick, split_agree = None, None
+    if picks:
+        modal_pick = max(set(picks), key=picks.count)
+        split_agree = picks.count(modal_pick) / float(len(picks))
+    narrow = bool(reports) and all(r["narrow"] for r in reports)
+    stable = (
+        bool(reports)
+        and len(reports) >= MIN_SPLITS
+        and all(r["stable_bootstrap"] for r in reports)
+        and split_agree == 1.0
+    )
+    firm = narrow and stable and scope == "this_result" and not validation_ceiling
+    claim_block = block.get("layer_claim")
+    claim = None
+    if not isinstance(claim_block, dict) or not claim_block.get("claim"):
+        issues.append("P168: layer_choice_firmness.layer_claim.claim is missing (say a layer, or '%s')" % NOT_IDENTIFIED)
+    else:
+        claim = str(claim_block["claim"]).strip()
+        wording = str(claim_block.get("wording") or "")
+        says_layer = claim.lower() != NOT_IDENTIFIED
+        if not says_layer and re.search(r"carries the key", wording, re.IGNORECASE):
+            issues.append("P168: the card says '%s' but its wording says a layer carries the key" % NOT_IDENTIFIED)
+        if says_layer and not firm:
+            reasons = []
+            if scope != "this_result":
+                reasons.append("the firmness was measured on a companion check, not this result")
+            if validation_ceiling:
+                reasons.append("validation transfer saturated (ceiling)")
+            if not narrow:
+                reasons.append(
+                    "the plausible set is wide (%s cells; at most %d allowed)"
+                    % ("/".join(str(r["n_tied"]) for r in reports), MAX_TIED_CELLS)
+                )
+            if not stable:
+                reasons.append(
+                    "the pick is not stable (modal bootstrap share %s; picks %s)"
+                    % (
+                        "/".join("%.0f%%" % (100 * r["bootstrap_modal_share"]) if r["bootstrap_modal_share"] is not None else "?" for r in reports),
+                        "/".join(picks),
+                    )
+                )
+            issues.append(
+                "P168: the card says layer %s carries the key, but %s; it must say '%s'"
+                % (claim_block.get("layer", claim), "; ".join(reasons), NOT_IDENTIFIED)
+            )
+        if says_layer and firm and str(claim_block.get("layer")) != modal_pick:
+            issues.append("P168: the card names layer %s but every split picked %s" % (claim_block.get("layer"), modal_pick))
+    if claim is not None and claim.lower() == NOT_IDENTIFIED:
+        notes.append("P168: %s (plausible set %s cells, picks %s)" % (NOT_IDENTIFIED, "/".join(str(r["n_tied"]) for r in reports), "/".join(picks)))
+    return {
+        "scope": scope,
+        "n_splits": len(reports),
+        "splits": reports,
+        "modal_pick": modal_pick,
+        "split_agreement": split_agree,
+        "narrow": narrow,
+        "stable": stable,
+        "firm": firm,
+        "claim": claim,
+    }
+
+
 def evaluate_card(doc):
     issues = []
     notes = []
@@ -378,12 +664,15 @@ def evaluate_card(doc):
     else:
         chain_ok = True
 
+    firmness = evaluate_firmness(doc.get("layer_choice_firmness"), ceiling, issues, notes)
+
     complete = not issues
     return {
         "complete": complete,
         "issues": issues,
         "notes": notes,
         "intercept": intercept,
+        "layer_choice": firmness,
         "layer_method_ok": method_ok,
         "validation_ceiling": ceiling,
         "cross_model": cross_model,
@@ -486,6 +775,91 @@ def cards_from_pilot(pilot):
     }
 
 
+def firmness_from_pilot(pilot, scope="companion_check"):
+    """Map the 2026-12-04 tool-05 P168 pilot JSON into a layer_choice_firmness block.
+
+    The pilot is a cross-model swap check (SmolLM2-135M-Instruct -> SmolLM2-360M-Instruct), so by
+    default its scope is 'companion_check'. The block's layer claim is derived, never copied:
+    a layer is named only when the recomputed plausible set is narrow and stable.
+    """
+    if not isinstance(pilot, dict) or "splits" not in pilot or "grid_layers" not in pilot:
+        raise CardError("not a tool-05 P168 pilot JSON")
+    splits = []
+    for seed in sorted(pilot["splits"], key=lambda k: int(k)):
+        rec = pilot["splits"][seed]
+        splits.append(
+            {
+                "seed": int(seed),
+                "n_val": rec["n_val"],
+                "n_test": rec["n_test"],
+                "val": rec["val"],
+                "test": rec["test"],
+                "val_se": rec["val_se"],
+                "pick": rec["pick"],
+                "plausible_set": rec["plausible_set"],
+                "test_range_plausible": rec["test_range_plausible"],
+                "bootstrap": {
+                    "n_resamples": sum(rec["bootstrap_pick_freq"].values()),
+                    "pick_freq": rec["bootstrap_pick_freq"],
+                },
+                "test_pick": rec["test_pick"],
+                "test_se_pick": rec["test_se_pick"],
+                "mean_key_at_pick": rec["mean_key_test_at_pick"],
+                "test_best_cell": rec["test_best"],
+                "test_best_rate": rec["test_best_rate"],
+                "linear_cka_pick": rec["cka_pick"],
+                "test_at_linear_cka_pick": rec["test_cka_pick"],
+            }
+        )
+    probe = {"splits": splits, "layer_claim": {"claim": NOT_IDENTIFIED}}
+    issues, notes = [], []
+    reports = [evaluate_split(sp, i, issues) for i, sp in enumerate(splits)]
+    reports = [r for r in reports if r]
+    firm = (
+        scope == "this_result"
+        and reports
+        and all(r["narrow"] and r["stable_bootstrap"] for r in reports)
+        and len({r["pick"] for r in reports}) == 1
+    )
+    if firm:
+        probe["layer_claim"] = {"claim": "identified", "layer": reports[0]["pick"]}
+    else:
+        probe["layer_claim"]["wording"] = (
+            "layer not identified: the plausible set holds %s of %s grid cells in the three splits, and "
+            "the validation picks are %s"
+            % (
+                "/".join(str(r["n_tied"]) for r in reports),
+                "/".join(str(r["n_cells"]) for r in reports),
+                "/".join(r["pick"] for r in reports),
+            )
+        )
+    return {
+        "scope": scope,
+        "setup": (
+            "Cross-model swap check, not the rotated lens's unreleased source: SmolLM2-135M-Instruct donor "
+            "to SmolLM2-360M-Instruct recipient, 158 countries, 14 fit templates, 4 test relations, "
+            "self-consistent scoring; 3 subject splits (seeds %s); a %dx%d grid of donor and recipient layers %s; "
+            "every cell scored on validation and test."
+            % (
+                "/".join(str(sp["seed"]) for sp in splits),
+                len(pilot["grid_layers"]),
+                len(pilot["grid_layers"]),
+                "/".join(str(x) for x in pilot["grid_layers"]),
+            )
+        ),
+        "criterion": "swap success (the share of test swaps that move the recipient to the donor's answer)",
+        "grid_layers": pilot["grid_layers"],
+        "splits": splits,
+        "layer_claim": probe["layer_claim"],
+        "key_card_v0_fields": {
+            "plausible_set": "splits[].plausible_set",
+            "pick_frequency": "splits[].bootstrap.pick_freq",
+            "split_agreement": "layer_choice.split_agreement",
+            "control": "splits[].mean_key_at_pick",
+        },
+    }
+
+
 REQUIRED_HTML_PHRASES = (
     "controls card",
     "random",
@@ -495,6 +869,9 @@ REQUIRED_HTML_PHRASES = (
     "not by",  # "not by CKA" / "not by a geometric similarity score"
     "scale",
     "intercept",
+    "plausible set",
+    "resample",
+    "mean-key",
 )
 
 
@@ -528,6 +905,30 @@ def check_html(html, card=None):
         selection = card.get("layer_selection") or {}
         if selection.get("validation_ceiling") and "ceiling" not in text_l:
             issues.append("HTML does not flag CEILING, but the card's validation transfer saturated")
+    firm = (card or {}).get("layer_choice_firmness")
+    if card is not None:
+        if not isinstance(firm, dict):
+            issues.append("HTML cannot be checked for P168: the card has no layer_choice_firmness block")
+        else:
+            claim = str((firm.get("layer_claim") or {}).get("claim") or "")
+            if claim.lower() == NOT_IDENTIFIED and NOT_IDENTIFIED not in text_l:
+                issues.append("HTML does not say %r, but the card's claim is that" % NOT_IDENTIFIED)
+            for split in firm.get("splits") or []:
+                pick = split.get("pick")
+                if pick is not None and str(pick) not in text:
+                    issues.append("HTML is missing the validation pick %s for split %s" % (pick, split.get("seed")))
+                tied = len(split.get("plausible_set") or [])
+                if tied and not re.search(r"\b%d of %d\b" % (tied, len(split.get("val") or {})), text):
+                    issues.append(
+                        "HTML does not print the plausible-set size (%d of %d cells) for split %s"
+                        % (tied, len(split.get("val") or {}), split.get("seed"))
+                    )
+                freq = (split.get("bootstrap") or {}).get("pick_freq") or {}
+                n_boot = (split.get("bootstrap") or {}).get("n_resamples")
+                if freq and n_boot:
+                    modal = max(freq.values()) / float(n_boot)
+                    if ("%.0f%%" % (100 * modal)) not in text and ("%.1f%%" % (100 * modal)) not in text:
+                        issues.append("HTML is missing the bootstrap modal share (%.1f%%) for split %s" % (100 * modal, split.get("seed")))
     # tag balance on the snippet if we can find it
     start = html.find('id="rotated-lens-controls"')
     if start < 0:
@@ -552,9 +953,31 @@ def main(argv=None):
     p.add_argument("path", nargs="?", help="a v1 controls card JSON, or a pilot JSON with --from-pilot")
     p.add_argument("--from-pilot", action="store_true", help="read a P90 box-pilot JSON and emit a v1 card")
     p.add_argument("-o", "--output", help="write the card JSON here (with --from-pilot)")
+    p.add_argument("--with-firmness", metavar="P168_PILOT", help="with --from-pilot: also add the layer_choice_firmness block built from a P168 pilot JSON")
+    p.add_argument("--firmness-from-pilot", action="store_true", help="read a P168 box-pilot JSON and emit a layer_choice_firmness block")
     p.add_argument("--check-html", metavar="HTML", help="check a published page for the required card copy")
     p.add_argument("--card", help="v1 card JSON to check the HTML against")
     args = p.parse_args(argv)
+
+    if args.firmness_from_pilot:
+        if not args.path:
+            print("rotated_lens_card: --firmness-from-pilot needs a pilot JSON path", file=sys.stderr)
+            return 1
+        try:
+            block = firmness_from_pilot(_load_json(args.path))
+        except KeyError as e:
+            print("rotated_lens_card: pilot JSON lacks the field %s; --firmness-from-pilot needs the P168 pilot format" % e, file=sys.stderr)
+            return 1
+        except (OSError, ValueError, CardError) as e:
+            print("rotated_lens_card: %s" % e, file=sys.stderr)
+            return 1
+        text = _dump(block)
+        if args.output:
+            with open(args.output, "w", encoding="utf-8") as f:
+                f.write(text)
+        else:
+            sys.stdout.write(text)
+        return 0
 
     if args.from_pilot:
         if not args.path:
@@ -562,6 +985,9 @@ def main(argv=None):
             return 1
         try:
             card = cards_from_pilot(_load_json(args.path))
+            if args.with_firmness:
+                card["layer_choice_firmness"] = firmness_from_pilot(_load_json(args.with_firmness))
+                card["proposal"] = "P90 + P168"
         except KeyError as e:
             print("rotated_lens_card: pilot JSON lacks the field %s; --from-pilot needs the P90 pilot format "
                   "with the no-rotation arm, percentiles and control scores" % e, file=sys.stderr)
@@ -594,7 +1020,7 @@ def main(argv=None):
             print("rotated_lens_card: %s" % e, file=sys.stderr)
             return 1
         report = evaluate_card(card)
-        print(json.dumps({k: report[k] for k in ("complete", "issues", "notes", "layer_method_ok", "validation_ceiling", "cross_model", "chain_ok", "settings")}, indent=2))
+        print(json.dumps({k: report[k] for k in ("complete", "issues", "notes", "layer_method_ok", "validation_ceiling", "cross_model", "chain_ok", "settings", "layer_choice")}, indent=2))
         if not report["complete"]:
             for issue in report["issues"]:
                 print("rotated_lens_card: %s" % issue, file=sys.stderr)

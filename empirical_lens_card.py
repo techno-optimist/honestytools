@@ -26,8 +26,19 @@ WHAT THIS CHECKS
   (d) OPTIONAL. A human-anchored spot check of what 'similar' means for the
       frame may be present; it is not required for a complete card.
 
+  (e) DECLARED FRAME TRANSFORM (P169). Every frame names any transform or
+      cleanup step applied to the embeddings (centring, damping top components,
+      whitening) and the reference items it was fitted on, or says 'none'. A step
+      fitted on reference items is fitted on a split held out of the
+      reference-to-reference baseline: the checker compares the two id lists and
+      rejects any overlap. The card prints the reference bank's anisotropy (mean
+      off-diagonal cosine in the frame's own geometry) and the unseen-item flag
+      rate (held-out anchors read 'uncharted') beside the nominal alpha. A frame
+      whose rate lies outside alpha +- 3 binomial SE at that n is not shipped.
+      The raw-cosine row (transform 'none') stays on every card.
+
     python3 -B empirical_lens_card.py CARD.json
-    python3 -B empirical_lens_card.py --from-pilot PILOT.json
+    python3 -B empirical_lens_card.py --from-pilot PILOT.json [--with-p169 LANDING.json]
     python3 -B empirical_lens_card.py --check-html research.html --card CARD.json
 
 Stdlib only. Exit 0 if the card is complete and any figures it states are
@@ -43,6 +54,12 @@ from typing import Any
 
 SCHEMA = "honestytools.empirical_lens_card.v1"
 RATE_TOL = 0.0006
+# P169: a held-out uncharted rate further than this many binomial SEs from alpha is not shipped.
+ALPHA_BAND_SE = 3.0
+TRANSFORM_WORDS = re.compile(
+    r"cent(?:re|er)(?:d|ed)?\b|whiten|\bzca\b|\bpca\b|common[- ]mode|suppress|\bdamp|standardi[sz]|anisotrop",
+    re.IGNORECASE,
+)
 BANNED_WORDING = re.compile(r"\b(seen|known)\b", re.IGNORECASE)
 CLOSE_PHRASE = "close in this embedding"
 REQUIRED_HTML_PHRASES = (
@@ -53,6 +70,10 @@ REQUIRED_HTML_PHRASES = (
     "faithful",
     "false-alarm",
     "length",
+    "fitted on",
+    "anisotropy",
+    "unseen",
+    "target",
 )
 
 
@@ -255,6 +276,125 @@ def _arm(block, name, issues, need_retrieval=True):
     }
 
 
+def _id_list(block, field, label, issues):
+    """Return (n, set_of_ids_or_None) for a fit/baseline item declaration."""
+    if not isinstance(block, dict):
+        issues.append("%s: %s is missing" % (label, field))
+        return None, None
+    ids = block.get("ids")
+    n = block.get("n")
+    if n is not None:
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            issues.append("%s: %s.n is not an integer" % (label, field))
+            n = None
+    if ids is not None:
+        if not isinstance(ids, list) or not ids:
+            issues.append("%s: %s.ids must be a non-empty list" % (label, field))
+            ids = None
+        else:
+            if len({str(i) for i in ids}) != len(ids):
+                issues.append("%s: %s.ids repeats an item" % (label, field))
+            if n is not None and n != len(ids):
+                issues.append("%s: %s.n is %d but %d ids are listed" % (label, field, n, len(ids)))
+            n = len(ids)
+            ids = {str(i) for i in ids}
+    if n is None or n <= 0:
+        issues.append("%s: %s has no item count" % (label, field))
+        return None, ids
+    return n, ids
+
+
+def evaluate_transform(frame, label, issues):
+    """P169: the frame names its transform and fit items, fits it off the baseline, and shows its flag rate."""
+    ft = frame.get("frame_transform")
+    if not isinstance(ft, dict) or not str(ft.get("name") or "").strip():
+        issues.append(
+            "%s: P169 frame_transform is missing (name the transform and its fit items, or 'none')" % label
+        )
+        return {"transform": None}
+    name = str(ft["name"]).strip()
+    is_none = name.lower() in ("none", "no transform")
+    if is_none and TRANSFORM_WORDS.search(str(frame.get("name") or "")):
+        issues.append(
+            "%s: the frame name mentions a transform but frame_transform says 'none'; name the step and its fit items"
+            % label
+        )
+    base_n, base_ids = _id_list(ft.get("baseline_items"), "baseline_items", label, issues)
+    fit_n, fit_ids, overlap = None, None, None
+    if is_none:
+        if ft.get("fit_items"):
+            issues.append("%s: frame_transform is 'none' but fit_items are listed" % label)
+    else:
+        fit_n, fit_ids = _id_list(ft.get("fit_items"), "fit_items", label, issues)
+        if fit_ids is not None and base_ids is not None:
+            overlap = len(fit_ids & base_ids)
+            if overlap:
+                issues.append(
+                    "%s: the %s step was fitted on %d of the %d baseline items; fit it on a split held out of the "
+                    "reference-to-reference baseline" % (label, name, overlap, base_n)
+                )
+        elif fit_n is not None and base_ids is None:
+            issues.append("%s: baseline item ids are needed to show the fit split is held out" % label)
+        elif fit_n is not None and fit_ids is None:
+            issues.append("%s: fit item ids are needed to show the fit split is held out" % label)
+    aniso = ft.get("bank_anisotropy")
+    if aniso is None:
+        issues.append("%s: the reference bank's anisotropy (bank_anisotropy) is missing" % label)
+    else:
+        try:
+            aniso = float(aniso)
+        except (TypeError, ValueError):
+            issues.append("%s: bank_anisotropy is not a number" % label)
+            aniso = None
+        else:
+            if aniso < -1.0 or aniso > 1.0:
+                issues.append("%s: bank_anisotropy %s is not a cosine" % (label, aniso))
+    return {
+        "transform": name,
+        "is_none": is_none,
+        "fit_n": fit_n,
+        "baseline_n": base_n,
+        "fit_baseline_overlap": overlap,
+        "bank_anisotropy": aniso,
+    }
+
+
+def evaluate_flag_rate(frame, label, held_uncharted, issues):
+    """P169: unseen-item flag rate beside nominal alpha; outside alpha +- 3 binomial SE is not shipped."""
+    held = frame.get("held_out_anchors") or frame.get("hold") or {}
+    if not isinstance(held, dict) or held_uncharted is None:
+        issues.append("%s: P169 unseen-item flag rate (held_out_anchors.uncharted) is missing" % label)
+        return {}
+    n = held.get("n")
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        issues.append("%s: held_out_anchors.n is missing" % label)
+        return {}
+    if n <= 0:
+        issues.append("%s: held_out_anchors.n must be positive" % label)
+        return {}
+    _count_consistent(held_uncharted, n, held.get("uncharted_count"), "%s held-out anchors" % label, issues)
+    alpha = None
+    base = frame.get("baseline")
+    if isinstance(base, dict) and base.get("alpha") is not None:
+        alpha = float(base["alpha"])
+    if alpha is None:
+        issues.append("%s: nominal alpha (baseline.alpha) is missing" % label)
+        return {}
+    se = (alpha * (1.0 - alpha) / n) ** 0.5
+    lo, hi = alpha - ALPHA_BAND_SE * se, alpha + ALPHA_BAND_SE * se
+    inside = lo - 1e-12 <= held_uncharted <= hi + 1e-12
+    if not inside:
+        issues.append(
+            "%s: unseen-item flag rate %s is outside the nominal %s +- %.0f binomial SE band (%s to %s at n=%d); "
+            "this card is not shipped" % (label, fmt_pct(held_uncharted), fmt_pct(alpha), ALPHA_BAND_SE, fmt_pct(lo), fmt_pct(hi), n)
+        )
+    return {"n": n, "alpha": alpha, "band_low": lo, "band_high": hi, "within_band": inside}
+
+
 def evaluate_frame(frame, default_n, issues, notes):
     name = str(frame.get("name") or frame.get("frame") or "frame")
     label = name
@@ -340,8 +480,21 @@ def evaluate_frame(frame, default_n, issues, notes):
     if isinstance(held, dict) and held:
         held_uncharted = _rate(held, "uncharted", issues)
 
+    transform = evaluate_transform(frame, label, issues)
+    flag = evaluate_flag_rate(frame, label, held_uncharted, issues)
+
     return {
         "name": name,
+        "transform": transform.get("transform"),
+        "fit_items": transform.get("fit_n"),
+        "baseline_items": transform.get("baseline_n"),
+        "fit_baseline_overlap": transform.get("fit_baseline_overlap"),
+        "bank_anisotropy": transform.get("bank_anisotropy"),
+        "unseen_item_flag_rate": held_uncharted,
+        "flag_rate_n": flag.get("n"),
+        "nominal_alpha": flag.get("alpha"),
+        "flag_rate_band": None if not flag else [flag["band_low"], flag["band_high"]],
+        "flag_rate_within_band": flag.get("within_band"),
         "fact_altered_familiar": None if not fact else fact["familiar"],
         "fact_altered_uncharted": None if not fact else fact["uncharted"],
         "fact_altered_retrieval": None if not fact else fact["own_item_retrieval"],
@@ -389,6 +542,9 @@ def evaluate_card(doc):
     elif verdicts:
         issues.append("familiar_verdicts must be a list")
 
+    if frame_reports and not any(r.get("transform") and str(r["transform"]).lower() in ("none", "no transform") for r in frame_reports):
+        issues.append("P169: the raw-cosine row (a frame with transform 'none') is missing from the card")
+
     # Optional human-anchored spot check: if present, it must name a frame.
     spot = doc.get("human_spot_check") or doc.get("spot_check")
     if spot is not None:
@@ -411,8 +567,105 @@ def evaluate_card(doc):
     }
 
 
-def cards_from_pilot(pilot):
-    """Map the 2026-11-26 FOF-Bench box-pilot JSON into a v1 controls card."""
+LANDING_TRANSFORM = "centre on the mean of the fit items, then re-normalise"
+LANDING_SUPERSEDED = "SmolLM2-135M L20 mean centred (in-sample, P91)"
+
+
+def _arm_from_landing(block):
+    return {
+        "n": block["n"],
+        "uncharted": block["uncharted"],
+        "uncharted_count": block["uncharted_count"],
+        "familiar": 1.0 - float(block["uncharted"]),
+        "own_item_retrieval": block["own_item_retrieval"],
+        "median_top1": block["median_top1"],
+    }
+
+
+def frames_from_landing(landing, atlas_words, pos_words, lengths_differ, pilot=None):
+    """Frames for a P169 card from the 2026-12-04 landing rerun (see tests/fixtures).
+
+    Returns (frames, retired_rows). A frame whose held-out flag rate lies outside alpha +- 3 binomial SE is
+    not shipped (it goes to retired_rows with the earlier P91 figures, if any), and so is the frame that was
+    centred on its own baseline items.
+    """
+    if not isinstance(landing, dict) or "frames" not in landing:
+        raise CardError("not a tool-07 P169 landing JSON")
+    alpha = landing["alpha"]
+    frames, superseded = [], []
+    for name, block in landing["frames"].items():
+        hold = block["hold"]
+        se = (alpha * (1.0 - alpha) / hold["n"]) ** 0.5
+        if abs(hold["uncharted"] - alpha) > ALPHA_BAND_SE * se + 1e-12:
+            earlier = ((pilot or {}).get("frames") or {}).get(name)
+            row = {
+                "name": name,
+                "status": "not shipped",
+                "held_out_uncharted": hold["uncharted"],
+                "held_out_uncharted_count": hold["uncharted_count"],
+                "n": hold["n"],
+                "band": [alpha - ALPHA_BAND_SE * se, alpha + ALPHA_BAND_SE * se],
+                "why": "the held-out flag rate is outside the nominal alpha +- 3 binomial SE band",
+            }
+            if earlier:
+                row["earlier_p91_held_out_uncharted"] = earlier["hold"]["uncharted"]
+                row["earlier_p91_note"] = "the 2026-11-26 run; the 2026-12-04 rerun did not reproduce it"
+            superseded.append(row)
+            continue
+        if name == LANDING_SUPERSEDED:
+            superseded.append(
+                {
+                    "name": name,
+                    "status": "superseded",
+                    "held_out_uncharted": hold["uncharted"],
+                    "n": hold["n"],
+                    "why": "the centring was fitted on all 1,200 atlas anchors, which are also the baseline items; "
+                    "P169 does not ship a frame fitted on its own baseline items",
+                }
+            )
+            continue
+        raw = not block["fit_ids"]
+        neg, pos, trunc = _arm_from_landing(block["neg"]), _arm_from_landing(block["pos"]), _arm_from_landing(block["pos_trunc"])
+        flip = abs(float(pos["uncharted"]) - float(trunc["uncharted"])) > 0.01
+        transform = {
+            "name": "none" if raw else LANDING_TRANSFORM,
+            "baseline_items": {"n": block["n_bank"]} if raw else {"n": block["n_bank"], "ids": block["baseline_ids"]},
+            "bank_anisotropy": block["bank_anisotropy"],
+        }
+        if not raw:
+            transform["fit_items"] = {"n": len(block["fit_ids"]), "ids": block["fit_ids"]}
+        frames.append(
+            {
+                "name": name if raw else name.replace(" (cross-fit)", "") + " (fitted on a held-out split)",
+                "threshold_cos": block["threshold_cos"],
+                "median_atlas_words": atlas_words,
+                "median_query_words": pos_words,
+                "lengths_differ": lengths_differ,
+                "in_set_false_alarm": alpha,
+                "baseline": {"method": "reference-to-reference leave-one-out", "alpha": alpha},
+                "frame_transform": transform,
+                "fact_altered_near_copies": neg,
+                "faithful_rewrites": pos,
+                "faithful_rewrites_length_matched": trunc,
+                "length_matched_flips": flip,
+                "held_out_anchors": {
+                    "n": hold["n"],
+                    "uncharted": hold["uncharted"],
+                    "uncharted_count": hold["uncharted_count"],
+                    "median_top1": hold["median_top1"],
+                },
+            }
+        )
+    return frames, superseded
+
+
+def cards_from_pilot(pilot, landing=None):
+    """Map the 2026-11-26 FOF-Bench box-pilot JSON into a v1 controls card.
+
+    With `landing` (the 2026-12-04 P169 rerun), frames carry their declared transform, fit and baseline
+    items, bank anisotropy and flag counts, and the one frame centred on its own baseline items is
+    re-fitted on a held-out split (the in-sample row is kept under `retired_rows`, as is any frame outside the band).
+    """
     if not isinstance(pilot, dict) or "frames" not in pilot or "n_atlas" not in pilot:
         raise CardError("not a tool-07 P91 pilot JSON")
     frames = []
@@ -472,6 +725,9 @@ def cards_from_pilot(pilot):
                 },
             }
         )
+    superseded = []
+    if landing is not None:
+        frames, superseded = frames_from_landing(landing, atlas_words, pos_words, lengths_differ, pilot)
     # Example receipt, so the checker can plant a defect against a complete one.
     # Synthetic ids; the pilot stored rates, not per-item neighbours.
     example = [
@@ -489,7 +745,7 @@ def cards_from_pilot(pilot):
     return {
         "schema": SCHEMA,
         "title": "Empirical-lens controls card",
-        "proposal": "P91",
+        "proposal": "P91" if landing is None else "P91 + P169",
         "benchmark": "FOF-Bench test split (MaxDevv/FOF-Bench, Adeola and Maximus, arXiv:2611.33250, CC-BY-NC-SA-4.0)",
         "n_atlas": pilot["n_atlas"],
         "n_hold": pilot["n_hold"],
@@ -504,6 +760,7 @@ def cards_from_pilot(pilot):
         "atlas_has_source_ids": True,
         "wording_rule": "close in this embedding to <items>; never 'seen' or 'known'",
         "frames": frames,
+        **({"retired_rows": superseded} if superseded else {}),
         "familiar_verdicts": example,
         "pilot": {
             "script": "tool07_p91_fact_vs_surface_pilot_20261126.py",
@@ -556,6 +813,26 @@ def check_html(html, card=None):
             issues.append("HTML does not state the fact-altered familiar share (99.6% or above)")
         for frame in card.get("frames") or []:
             name = frame.get("name") or ""
+            ft = frame.get("frame_transform")
+            if not isinstance(ft, dict):
+                issues.append("HTML cannot be checked for P169: %s has no frame_transform" % name)
+            else:
+                tname = str(ft.get("name") or "")
+                if tname.lower() not in ("none", "no transform"):
+                    fit_n = (ft.get("fit_items") or {}).get("n")
+                    if fit_n is not None and ("%d" % fit_n) not in blob and ("{:,}".format(int(fit_n))) not in blob:
+                        issues.append("HTML does not say how many items the transform for %s was fitted on (%s)" % (name, fit_n))
+                aniso = ft.get("bank_anisotropy")
+                if aniso is not None:
+                    token = "%.3f" % aniso
+                    if token not in blob and token.replace("-", "\u2212") not in text:
+                        issues.append("HTML is missing the bank anisotropy %s for %s" % (token, name))
+            held = frame.get("held_out_anchors") or {}
+            if held.get("uncharted") is not None:
+                token = fmt_pct(held["uncharted"])
+                short = token.replace("%", "")
+                if token not in blob and short not in blob:
+                    issues.append("HTML is missing the unseen-item flag rate %s for %s" % (token, name))
             rewrite = frame.get("faithful_rewrites") or {}
             uncharted = rewrite.get("uncharted")
             if uncharted is not None and uncharted >= 0.05:
@@ -600,6 +877,7 @@ def main(argv=None):
     p.add_argument("path", nargs="?", help="a v1 controls card JSON, or a pilot JSON with --from-pilot")
     p.add_argument("--from-pilot", action="store_true", help="read a P91 box-pilot JSON and emit a v1 card")
     p.add_argument("-o", "--output", help="write the card JSON here (with --from-pilot)")
+    p.add_argument("--with-p169", metavar="LANDING", help="with --from-pilot: build the P169 frames from a landing-rerun JSON")
     p.add_argument("--check-html", metavar="HTML", help="check a published page for the required card copy")
     p.add_argument("--card", help="v1 card JSON to check the HTML against")
     args = p.parse_args(argv)
@@ -609,7 +887,7 @@ def main(argv=None):
             print("empirical_lens_card: --from-pilot needs a pilot JSON path", file=sys.stderr)
             return 1
         try:
-            card = cards_from_pilot(_load_json(args.path))
+            card = cards_from_pilot(_load_json(args.path), _load_json(args.with_p169) if args.with_p169 else None)
         except KeyError as e:
             print("empirical_lens_card: pilot JSON lacks the field %s; --from-pilot needs the P91 pilot format "
                   "(neg, pos, pos_trunc and hold blocks per frame)" % e, file=sys.stderr)
