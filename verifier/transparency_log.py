@@ -63,12 +63,78 @@ def _object_pairs_hook(pairs):
     return obj
 
 
+_IJSON_MAX_DEPTH = 128
+
+
+def _ijson_reason(exc) -> str:
+    msg = str(exc)
+    if "UTF-8 BOM" in msg or msg.startswith("Unexpected UTF-8 BOM"):
+        return "BOM"
+    if "Extra data" in msg:
+        return "trailing content"
+    return msg
+
+
+def _reject_constant(c):
+    raise ValueError("not one I-JSON text: non-JSON constant %s" % c)
+
+
+def _scan_unicode(s: str):
+    for ch in s:
+        o = ord(ch)
+        if 0xD800 <= o <= 0xDFFF:
+            return "unpaired surrogate"
+        if 0xFDD0 <= o <= 0xFDEF or (o & 0xFFFE) == 0xFFFE:
+            return "noncharacter"
+    return None
+
+
+def _check_tree(obj, depth=1):
+    if depth > _IJSON_MAX_DEPTH:
+        raise ValueError("not one I-JSON text: nesting deeper than %d" % _IJSON_MAX_DEPTH)
+    if isinstance(obj, str):
+        reason = _scan_unicode(obj)
+        if reason:
+            raise ValueError("not one I-JSON text: %s" % reason)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str):
+                reason = _scan_unicode(k)
+                if reason:
+                    raise ValueError("not one I-JSON text: %s" % reason)
+            _check_tree(v, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            _check_tree(v, depth + 1)
+
+
 def _loads(text):
-    return json.loads(text, object_pairs_hook=_object_pairs_hook)
+    """Load exactly one I-JSON text: no repeated names, NaN/Infinity, trailing content, BOM,
+    unpaired surrogates/noncharacters, or nesting deeper than 128."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8")
+    if text.startswith("﻿"):
+        raise ValueError("not one I-JSON text: BOM")
+    try:
+        obj = json.loads(text, object_pairs_hook=_object_pairs_hook, parse_constant=_reject_constant)
+    except json.JSONDecodeError as e:
+        raise ValueError("not one I-JSON text: %s" % _ijson_reason(e)) from e
+    except RecursionError as e:
+        raise ValueError("not one I-JSON text: nesting too deep") from e
+    except ValueError:
+        raise
+    try:
+        _check_tree(obj, 1)
+    except RecursionError as e:
+        raise ValueError("not one I-JSON text: nesting too deep") from e
+    return obj
 
 
 def _load(fp):
-    return json.load(fp, object_pairs_hook=_object_pairs_hook)
+    data = fp.read()
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+    return _loads(data)
 
 
 # ── RFC 6962 Merkle hashing over a list of leaf-DATA (each 32-byte content hash) ─────────────────────

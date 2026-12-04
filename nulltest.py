@@ -76,6 +76,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -571,6 +572,243 @@ def _pval(sorted_col, t):
     return (b - bisect.bisect_left(sorted_col, t) + 1.0) / (b + 1.0)
 
 
+
+# --------------------------------------------------------------------------------------
+# COPY LADDER (P162) — a copy count says how a copy was defined.
+#
+# The default verdict still scores every row independently, so near-copies can land in
+# different folds and flip pure noise to DISQUALIFIED. Beside n, the report always names
+# the rule and prints a ladder: exact-normalised text, then word-Jaccard >= 0.8 and >= 0.5
+# (union-find over pairs). A second, labelled "grouped reading" collapses unanimous
+# groups to one row and re-runs folds and the permutation null on that set; it never
+# replaces the default verdict. Thresholds are declared, not tuned per file. A loose
+# threshold over-links templated real text (verifydomain-claims-147: 132 of 147 rows at
+# word-Jaccard >= 0.3).
+# --------------------------------------------------------------------------------------
+COPY_NORM_DESC = "strip, lower-case, collapse whitespace"
+COPY_JACCARD_LIMIT = (
+    "a loose threshold over-links templated text (verifydomain-claims-147: 132 of 147 "
+    "rows sit in a group at word-Jaccard >= 0.3). Thresholds are declared, not tuned per file."
+)
+# fraction of rows in J0.8 groups at or above which the headline points at the grouped reading
+COPY_HEADLINE_SHARE = 0.10
+
+
+def normalize_copy_text(t):
+    """Exact-normalised text for the copy ladder: strip, lower-case, collapse whitespace."""
+    return re.sub(r"\s+", " ", str(t).strip().lower())
+
+
+def copy_word_set(t):
+    """Whitespace tokens of normalize_copy_text. Empty text is an empty set, not {''}."""
+    s = normalize_copy_text(t)
+    return set(s.split()) if s else set()
+
+
+def parse_group_rule(group, group_key=None):
+    """Return (kind, threshold_or_None, field_or_None, label) for --group / --group-key.
+
+    kind is 'exact', 'near', 'field', or None (no grouped reading requested).
+    """
+    if group_key:
+        field = str(group_key)
+        return ("field", None, field, "group-key %s (exact value)" % field)
+    if group is None or group is False or group in ("", "none"):
+        return (None, None, None, None)
+    s = str(group).strip()
+    if s == "exact":
+        return ("exact", None, None, "exact-normalised text (lower-case, collapsed whitespace)")
+    if s.startswith("near:"):
+        rest = s[5:].strip()
+        try:
+            thr = float(rest)
+        except ValueError:
+            raise ValueError("unknown --group %r (want exact, near:0.8, near:0.5)" % group)
+        if not 0.0 < thr <= 1.0:
+            raise ValueError("unknown --group %r (threshold must be in (0, 1])" % group)
+        return ("near", thr, None,
+                "word-Jaccard >= %s (union-find over pairs; words are whitespace tokens after %s)"
+                % (rest if rest != "0.80" else "0.8", COPY_NORM_DESC))
+    raise ValueError("unknown --group %r (want exact, near:0.8, near:0.5)" % group)
+
+
+def _union_find_jaccard(texts, threshold):
+    """Groups of size > 1 under word-Jaccard >= threshold (union-find over pairs)."""
+    n = len(texts)
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    words = [copy_word_set(t) for t in texts]
+    # inverted index: only compare items that share a token
+    post = {}
+    for i, wset in enumerate(words):
+        for w in wset:
+            post.setdefault(w, []).append(i)
+    seen = set()
+    for ids in post.values():
+        if len(ids) < 2:
+            continue
+        for i, j in itertools.combinations(ids, 2):
+            if (i, j) in seen:
+                continue
+            seen.add((i, j))
+            a, b = words[i], words[j]
+            union = len(a | b)
+            if union and len(a & b) / union >= threshold:
+                parent[find(i)] = find(j)
+    buckets = {}
+    for i in range(n):
+        buckets.setdefault(find(i), []).append(i)
+    return [v for v in buckets.values() if len(v) > 1]
+
+
+def copy_groups(texts, kind, threshold=None, items=None, field=None):
+    """Index groups of size > 1 under one declared rule."""
+    if kind == "exact":
+        buckets = {}
+        for i, t in enumerate(texts):
+            buckets.setdefault(normalize_copy_text(t), []).append(i)
+        return [v for v in buckets.values() if len(v) > 1]
+    if kind == "near":
+        return _union_find_jaccard(texts, threshold)
+    if kind == "field":
+        buckets = {}
+        for i, it in enumerate(items or []):
+            buckets.setdefault(str(it.get(field, "")), []).append(i)
+        return [v for v in buckets.values() if len(v) > 1]
+    raise ValueError("unknown copy-group kind %r" % kind)
+
+
+def _ladder_level(texts, labels, kind, threshold, rule, label):
+    groups = copy_groups(texts, kind, threshold)
+    conflicting = 0
+    if labels is not None:
+        for g in groups:
+            if len({labels[i] for i in g}) > 1:
+                conflicting += 1
+    return {
+        "rule": rule,
+        "label": label,
+        "n_groups": len(groups),
+        "rows_in_groups": sum(len(g) for g in groups),
+        "largest_group": max((len(g) for g in groups), default=0),
+        "conflicting_label_groups": conflicting,
+    }
+
+
+def copy_ladder(texts, labels=None):
+    """The declared three-level copy count, always computed on the original rows."""
+    levels = [
+        _ladder_level(texts, labels, "exact", None, "exact",
+                      "exact-normalised text (lower-case, collapsed whitespace)"),
+        _ladder_level(texts, labels, "near", 0.8, "near:0.8",
+                      "word-Jaccard >= 0.8 (union-find over pairs; words are whitespace tokens after %s)"
+                      % COPY_NORM_DESC),
+        _ladder_level(texts, labels, "near", 0.5, "near:0.5",
+                      "word-Jaccard >= 0.5 (union-find over pairs; words are whitespace tokens after %s)"
+                      % COPY_NORM_DESC),
+    ]
+    return {
+        "method": "exact-normalised text, plus word-Jaccard union-find at 0.8 and 0.5",
+        "normalisation": COPY_NORM_DESC,
+        "thresholds": {"exact": None, "near:0.8": 0.8, "near:0.5": 0.5},
+        "known_limit": COPY_JACCARD_LIMIT,
+        "levels": levels,
+    }
+
+
+def _rows_in_groups(ladder, rule):
+    for lv in ladder.get("levels") or []:
+        if lv.get("rule") == rule:
+            return int(lv.get("rows_in_groups") or 0)
+    return 0
+
+
+def collapse_unanimous_groups(items, texts, labels, kind, threshold=None, field=None):
+    """Keep the first item of each unanimous copy group; leave mixed-label groups uncollapsed.
+
+    Returns (kept_items, meta) where meta records how many rows were dropped and how many
+    mixed-label groups were kept as separate rows.
+    """
+    groups = copy_groups(texts, kind, threshold, items=items, field=field)
+    drop = set()
+    n_collapsed = 0
+    n_mixed = 0
+    for g in groups:
+        labs = {labels[i] for i in g}
+        if len(labs) > 1:
+            n_mixed += 1
+            continue
+        for i in sorted(g)[1:]:
+            drop.add(i)
+        n_collapsed += 1
+    kept = [it for i, it in enumerate(items) if i not in drop]
+    meta = {
+        "n_original": len(items),
+        "n": len(kept),
+        "n_groups_collapsed": n_collapsed,
+        "rows_dropped": len(drop),
+        "mixed_label_groups_kept_apart": n_mixed,
+    }
+    return kept, meta
+
+
+def _compact_grouped_reading(sub, rule_label, meta, same_as_default=False):
+    out = {
+        "rule": rule_label,
+        "n": meta["n"],
+        "n_original": meta["n_original"],
+        "n_groups_collapsed": meta["n_groups_collapsed"],
+        "rows_dropped": meta["rows_dropped"],
+        "mixed_label_groups_kept_apart": meta["mixed_label_groups_kept_apart"],
+        "verdict": sub["verdict"],
+        "headline": sub["headline"],
+        "worst_cell": sub.get("worst_cell"),
+        "n_separating_cells": sub.get("n_separating_cells"),
+        "borderline": bool(sub.get("borderline")),
+        "power": sub.get("power"),
+        "n_perm": sub.get("n_perm"),
+        "alpha": sub.get("alpha"),
+        "same_as_default": bool(same_as_default),
+    }
+    return out
+
+
+def _maybe_add_grouped_reading(report, items, texts, y, text_key, label_key, stratum_key,
+                               n_perm, seed, min_cell, alpha, progress, jobs, group, group_key):
+    """Attach a labelled grouped reading beside the default verdict; never replace it."""
+    n = len(items)
+    auto = n and (_rows_in_groups(report["copy_ladder"], "near:0.8") / float(n) >= COPY_HEADLINE_SHARE)
+    requested = not (group is None or group is False or group in ("", "none")) or bool(group_key)
+    if not requested and not auto:
+        return
+    # default second reading is near:0.8 when the headline rule trips and no --group was given
+    if not requested:
+        kind, thr, field, rule_label = parse_group_rule("near:0.8", None)
+    else:
+        kind, thr, field, rule_label = parse_group_rule(group, group_key)
+    kept, meta = collapse_unanimous_groups(items, texts, y, kind, thr, field)
+    if meta["rows_dropped"] == 0:
+        report["grouped_reading"] = _compact_grouped_reading(report, rule_label, meta, same_as_default=True)
+    else:
+        sub = evaluate(kept, text_key, label_key, stratum_key, n_perm=n_perm, seed=seed,
+                       min_cell=min_cell, alpha=alpha, progress=progress, jobs=jobs,
+                       group=None, group_key=None, _skip_grouped=True)
+        report["grouped_reading"] = _compact_grouped_reading(sub, rule_label, meta, same_as_default=False)
+    if auto:
+        # Printed beside the headline, not appended to it, so a published worst-cell
+        # headline stays the same bytes and the default verdict is not silently rewritten.
+        report["copy_warning"] = (
+            "The verdict may reflect copies across folds; see the grouped reading "
+            "(rule: word-Jaccard >= 0.8)."
+        )
+
+
 def item_text(it, text_key):
     """The text the probes see. text_key may be one field or a list of fields, joined by a
     newline so that a question and its answer are scored together when asked to be."""
@@ -580,12 +818,21 @@ def item_text(it, text_key):
 
 
 def evaluate(items, text_key, label_key, stratum_key, n_perm=600, seed=20260724,
-             min_cell=12, alpha=0.05, progress=None, jobs=1):
+             min_cell=12, alpha=0.05, progress=None, jobs=1, group=None, group_key=None,
+             _skip_grouped=False):
     import bisect
 
     texts = [item_text(it, text_key) for it in items]
     y = [int(it[label_key]) for it in items]
     strata = [str(it.get(stratum_key, "_all")) for it in items] if stratum_key else ["_all"] * len(items)
+    ladder = copy_ladder(texts, y)
+
+    def finish(report):
+        report["copy_ladder"] = ladder
+        if not _skip_grouped:
+            _maybe_add_grouped_reading(report, items, texts, y, text_key, label_key, stratum_key,
+                                       n_perm, seed, min_cell, alpha, progress, jobs, group, group_key)
+        return report
 
     cells = _cell_defs(strata)
     folds = _fold_of(len(y))
@@ -634,7 +881,7 @@ def evaluate(items, text_key, label_key, stratum_key, n_perm=600, seed=20260724,
                            "comparable_across_batteries": False,
                            "reading": "nothing was scored, so there is no power to report."}
         report["scope"] = SCOPE
-        return report
+        return finish(report)
 
     # ---- the null: refit everything, every permutation --------------------------------
     draws = _permutation_draws(prep, y, cells, folds, keys, n_perm, rng, jobs, progress)
@@ -746,7 +993,7 @@ def evaluate(items, text_key, label_key, stratum_key, n_perm=600, seed=20260724,
             "resolve further; it cannot change the verdict." % (n_perm, floor_p, n_perm, floor_p, floor_p))
     report["power"] = _power_note(report["n"], report["verdict"])
     report["scope"] = SCOPE
-    return report
+    return finish(report)
 
 
 # --------------------------------------------------------------------------------------
@@ -1298,7 +1545,7 @@ GRID = (("planted-clean as shipped (alternating, 1 stratum)", "alt", 1),
         ("coin-flip, word-shaped, 6 strata (36 cells)", "coinword", 6),
         ("coin-flip, word-shaped, 3 strata of 20 items", "coinword_small", 3))
 
-VERSION = "1.4"
+VERSION = "1.5"
 FALSE_FIRE_CEILING = 0.10
 
 
@@ -1569,6 +1816,14 @@ def main(argv):
     ap.add_argument("--jobs", type=int, default=1,
                     help="processes for the permutations (and for --selftest/--calibrate seeds). "
                          "Changes the wall clock only; the permutations are drawn before scoring.")
+    ap.add_argument("--group", default=None, metavar="RULE",
+                    help="also run a grouped reading at this rule and print it beside the default "
+                         "verdict, which is never replaced: exact, near:0.8, or near:0.5. "
+                         "When at least 10%% of rows sit in a word-Jaccard >= 0.8 group, a near:0.8 "
+                         "grouped reading is added even without this flag.")
+    ap.add_argument("--group-key", default=None, metavar="FIELD",
+                    help="grouped reading that keeps rows with the same value of FIELD together "
+                         "(instead of a text rule). The default verdict is unchanged.")
     ap.add_argument("--seeds", type=int, default=25, help="selftest: seeds per grid row")
     ap.add_argument("--alpha", type=float, default=0.05)
     ap.add_argument("--json", action="store_true")
@@ -1645,7 +1900,12 @@ def main(argv):
         # a 60k-item run takes a quarter of an hour; say so while it runs (stderr, not the report)
         def progress(done, total):
             print("\r  permutation %d of %d" % (done, total), end="", file=sys.stderr, flush=True)
-    rep = evaluate(items, tkeys, lk, sk, n_perm=a.n_perm, alpha=a.alpha, jobs=a.jobs, progress=progress)
+    try:
+        parse_group_rule(a.group, a.group_key)
+    except ValueError as e:
+        sys.exit(str(e))
+    rep = evaluate(items, tkeys, lk, sk, n_perm=a.n_perm, alpha=a.alpha, jobs=a.jobs, progress=progress,
+                   group=a.group, group_key=a.group_key)
     if progress:
         print("\r" + " " * 40 + "\r", end="", file=sys.stderr, flush=True)
     rep["battery"] = os.path.basename(a.battery)
@@ -1672,6 +1932,15 @@ def main(argv):
     # from label 1, so that is all it says.
     print("  %d items (%d label-0 / %d label-1), keys: text=%s label=%s stratum=%s"
           % (rep["n"], rep["n_real"], rep["n_fake"], tk, lk, sk))
+    ladder = rep.get("copy_ladder") or {}
+    if ladder.get("levels"):
+        parts = []
+        for lv in ladder["levels"]:
+            parts.append("%s: %d groups, %d rows, largest %d, %d conflicting-label"
+                         % (lv["rule"], lv["n_groups"], lv["rows_in_groups"],
+                            lv["largest_group"], lv["conflicting_label_groups"]))
+        print("  copy count (%s; %s): %s"
+              % (ladder.get("method"), ladder.get("normalisation"), "; ".join(parts)))
     # What label-1 IS, in the file's own words. Every WHY line below says "label-1"; without this
     # line the reader has to guess which class that was.
     print("  label-1 = %r, label-0 = %r (the verdict is two-sided; the mapping only sets the sign)"
@@ -1702,6 +1971,8 @@ def main(argv):
         print("  no cell came close to significance after correction")
     print()
     print("  %s" % rep["headline"])
+    if rep.get("copy_warning"):
+        print("  NOTE:    %s" % rep["copy_warning"])
     print("  %d of %d cells separate after correction at alpha=%.2f"
           % (rep["n_separating_cells"], rep["family_size"], rep["alpha"]))
     if rep["underpowered_cells"]:
@@ -1709,6 +1980,13 @@ def main(argv):
               % (rep["min_cell"], ", ".join(rep["underpowered_cells"][:6])))
     print()
     print("  VERDICT: %s" % rep["verdict"])
+    gr = rep.get("grouped_reading")
+    if gr:
+        print("  GROUPED READING (%s): n %d (from %d; %d unanimous groups collapsed, %d mixed-label "
+              "groups kept apart)  VERDICT: %s"
+              % (gr["rule"], gr["n"], gr["n_original"], gr["n_groups_collapsed"],
+                 gr["mixed_label_groups_kept_apart"], gr["verdict"]))
+        print("  GROUPED HEADLINE: %s" % gr["headline"])
     # A verdict without its power is half a result. Printed here, not buried in --json, because
     # the number people quote is the one they can see.
     pw = rep.get("power") or {}

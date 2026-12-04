@@ -78,14 +78,97 @@ def _object_pairs_hook(pairs):
     return obj
 
 
+_IJSON_MAX_DEPTH = 128
+
+
+def _safe_text(obj) -> str:
+    """Printable form that will not crash on an unpaired surrogate in an id or message."""
+    return str(obj).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _ijson_reason(exc) -> str:
+    msg = str(exc)
+    if "UTF-8 BOM" in msg or msg.startswith("Unexpected UTF-8 BOM"):
+        return "BOM"
+    if "Extra data" in msg:
+        return "trailing content"
+    return msg
+
+
+def _reject_constant(c):
+    raise ValueError("not one I-JSON text: non-JSON constant %s" % c)
+
+
+def _scan_unicode(s: str):
+    for ch in s:
+        o = ord(ch)
+        if 0xD800 <= o <= 0xDFFF:
+            return "unpaired surrogate"
+        if 0xFDD0 <= o <= 0xFDEF or (o & 0xFFFE) == 0xFFFE:
+            return "noncharacter"
+    return None
+
+
+def _check_tree(obj, depth=1):
+    if depth > _IJSON_MAX_DEPTH:
+        raise VerifyError("not one I-JSON text: nesting deeper than %d" % _IJSON_MAX_DEPTH)
+    if isinstance(obj, str):
+        reason = _scan_unicode(obj)
+        if reason:
+            raise VerifyError("not one I-JSON text: %s" % reason)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str):
+                reason = _scan_unicode(k)
+                if reason:
+                    raise VerifyError("not one I-JSON text: %s" % reason)
+            _check_tree(v, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            _check_tree(v, depth + 1)
+
+
 def loads(text):
-    """json.loads that fails on a repeated field name at any nesting depth."""
-    return json.loads(text, object_pairs_hook=_object_pairs_hook)
+    """Load exactly one I-JSON text (RFC 7493 / draft-gruszka-05 Sec. 3.1).
+
+    Rejects a repeated field name, NaN/Infinity, trailing content, a leading BOM,
+    unpaired surrogates and noncharacters, and nesting deeper than 128.
+    """
+    if isinstance(text, bytes):
+        try:
+            text = text.decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise VerifyError("not one I-JSON text: %s" % e) from e
+    if text.startswith("﻿"):
+        raise VerifyError("not one I-JSON text: BOM")
+    try:
+        obj = json.loads(text, object_pairs_hook=_object_pairs_hook, parse_constant=_reject_constant)
+    except VerifyError:
+        raise
+    except json.JSONDecodeError as e:
+        raise VerifyError("not one I-JSON text: %s" % _ijson_reason(e)) from e
+    except ValueError as e:
+        msg = str(e)
+        raise VerifyError(msg if msg.startswith("not one I-JSON text:") else
+                          "not one I-JSON text: %s" % msg) from e
+    except RecursionError as e:
+        raise VerifyError("not one I-JSON text: nesting too deep") from e
+    try:
+        _check_tree(obj, 1)
+    except RecursionError as e:
+        raise VerifyError("not one I-JSON text: nesting too deep") from e
+    return obj
 
 
 def load(fp):
-    """json.load that fails on a repeated field name at any nesting depth."""
-    return json.load(fp, object_pairs_hook=_object_pairs_hook)
+    """json.load with the same I-JSON input rule as loads()."""
+    data = fp.read()
+    if isinstance(data, bytes):
+        try:
+            data = data.decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise VerifyError("not one I-JSON text: %s" % e) from e
+    return loads(data)
 
 
 def canonical_body(obj: dict) -> bytes:
@@ -187,7 +270,7 @@ def _fetch(idc: str) -> dict:
 def _report(rep: dict) -> None:
     print("  \033[32m✓ VERIFIED\033[0m — signed by the Aperture registry, unaltered.")
     print("    key      %s\n             %s" % (rep["key"], rep["key_role"]))
-    print("    id       %s   (%s)" % (rep["id"], rep["id_binding"]))
+    print("    id       %s   (%s)" % (_safe_text(rep["id"]), _safe_text(rep["id_binding"])))
     print("    kind     %s · %d bytes signed" % (rep["kind"], rep["bytes_signed"]))
     print("    leaf     %s" % rep["leaf"])
     print("    note     provenance, not truth — this proves what was signed, not that the answer is correct.")
@@ -227,7 +310,10 @@ def main(argv: list[str]) -> int:
         sys.stderr.write("unknown command %r — try: verify | fetch | leaf | keys | selftest\n" % cmd)
         return 2
     except VerifyError as e:
-        print("  \033[31m✗ NOT VERIFIED\033[0m — %s" % e)
+        print("  \033[31m✗ NOT VERIFIED\033[0m — %s" % _safe_text(e))
+        return 1
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
+        print("  \033[31m✗ NOT VERIFIED\033[0m — not one I-JSON text: %s" % _safe_text(e))
         return 1
     except FileNotFoundError as e:
         sys.stderr.write("file not found: %s\n" % e.filename)

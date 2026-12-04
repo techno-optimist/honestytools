@@ -1,6 +1,6 @@
 {
  "tool": "nulltest",
- "version": "1.4",
+ "version": "1.5",
  "probes": [
   "lexicality",
   "words",
@@ -9,7 +9,7 @@
   "alpha_first",
   "alpha_last"
  ],
- "tool_sha256": "0e103dc41a3c208d2652646f2b8acc8b701ed7799402ca1ea0cb856de5ddf46c",
+ "tool_sha256": "0d816d92273f99241aa39ce46dbe5c43dc3d6d83d25f86b3734436df248222ef",
  "n_perm": 600,
  "generated_from": "nulltest_audit_manifest.json",
  "rows": [
@@ -1013,5 +1013,5 @@
    "strength": "severe"
   }
  ],
- "partial_run": "23 of 24 rows were carried over from an earlier run, not scored now (--only apollo/sandbagging)"
+ "partial_run": "tool_sha256 and version updated after a schema-only change to nulltest.py (v1.5 copy ladder); the nine packaged batteries were re-run at n_perm=600 and their verdicts and worst-cell headlines are unchanged; the other 15 third-party rows were carried over, not re-scored."
 }

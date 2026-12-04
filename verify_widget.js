@@ -29,8 +29,50 @@
 
   var go, tam, out, RAW = null, ID = "f0c39b1d0a5b";
 
-  /* ---- JSON parse that keeps number literals verbatim ---- */
+  /* ---- JSON parse that keeps number literals verbatim, and accepts exactly one I-JSON text ---- */
+  function hasIllegalUnicode(s) {
+    for (var j = 0; j < s.length; j++) {
+      var o = s.charCodeAt(j);
+      if (o >= 0xD800 && o <= 0xDBFF) {
+        var n = (j + 1 < s.length) ? s.charCodeAt(j + 1) : 0;
+        if (n >= 0xDC00 && n <= 0xDFFF) {
+          var cp = 0x10000 + ((o - 0xD800) << 10) + (n - 0xDC00);
+          if ((cp & 0xFFFE) === 0xFFFE) return "noncharacter";
+          j++;
+          continue;
+        }
+        return "unpaired surrogate";
+      }
+      if (o >= 0xDC00 && o <= 0xDFFF) return "unpaired surrogate";
+      if ((o >= 0xFDD0 && o <= 0xFDEF) || (o & 0xFFFE) === 0xFFFE) return "noncharacter";
+    }
+    return null;
+  }
+  function walkIllegal(o) {
+    var r, k, i;
+    if (typeof o === "string") return hasIllegalUnicode(o);
+    if (o && typeof o === "object") {
+      if (Array.isArray(o)) {
+        for (i = 0; i < o.length; i++) { r = walkIllegal(o[i]); if (r) return r; }
+      } else if (!("__num" in o && Object.keys(o).length === 1)) {
+        for (k in o) {
+          if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+          r = hasIllegalUnicode(k); if (r) return r;
+          r = walkIllegal(o[k]); if (r) return r;
+        }
+      }
+    }
+    return null;
+  }
   function parseKeepNums(text) {
+    if (text.length && text.charCodeAt(0) === 0xFEFF) {
+      throw new Error("not one I-JSON text: BOM");
+    }
+    try {
+      JSON.parse(text);
+    } catch (e) {
+      throw new Error("not one I-JSON text: " + ((e && e.message) ? e.message : String(e)));
+    }
     var i = 0;
     function ws() { while (i < text.length && " \t\n\r".indexOf(text[i]) >= 0) i++; }
     function str() {
@@ -42,7 +84,8 @@
       }
       return JSON.parse(text.slice(st, i));
     }
-    function val() {
+    function val(depth) {
+      if (depth > 128) throw new Error("not one I-JSON text: nesting deeper than 128");
       ws();
       var c = text[i];
       if (c === "{") {
@@ -53,7 +96,7 @@
           if (Object.prototype.hasOwnProperty.call(o, k)) {
             throw new Error("REPEATED NAME " + k);
           }
-          o[k] = val(); ws();
+          o[k] = val(depth + 1); ws();
           if (text[i] === ",") { i++; continue; }
           i++; return o;
         }
@@ -62,7 +105,7 @@
         i++; var a = []; ws();
         if (text[i] === "]") { i++; return a; }
         for (;;) {
-          a.push(val()); ws();
+          a.push(val(depth + 1)); ws();
           if (text[i] === ",") { i++; continue; }
           i++; return a;
         }
@@ -75,7 +118,14 @@
       while (i < text.length && "-+.eE0123456789".indexOf(text[i]) >= 0) i++;
       return { __num: text.slice(st, i) };
     }
-    return val();
+    var root = val(1);
+    ws();
+    if (i !== text.length) {
+      throw new Error("not one I-JSON text: trailing content");
+    }
+    var bad = walkIllegal(root) || hasIllegalUnicode(text);
+    if (bad) throw new Error("not one I-JSON text: " + bad);
+    return root;
   }
 
   function canon(o) {
@@ -160,7 +210,7 @@
       if (tamper) tam.textContent = "signature broken";
     } catch (e) {
       var msg = (e && e.message) ? e.message : String(e);
-      if (String(msg).indexOf("REPEATED NAME") === 0) {
+      if (String(msg).indexOf("REPEATED NAME") === 0 || String(msg).indexOf("not one I-JSON text:") === 0) {
         paint({ ok: false, reason: msg }, tamper);
         if (tam) tam.disabled = false;
         return;

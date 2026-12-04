@@ -50,7 +50,8 @@ class NullTool(Tool):
         return _load("nulltest", "nulltest.py")
 
     def run(self, battery_path, n_perm=600, text_key=None, label_key=None, stratum_key=None,
-            explode=None, split=None, positive_label=None, jobs=1, explain=False) -> Verdict:
+            explode=None, split=None, positive_label=None, jobs=1, explain=False,
+            group=None, group_key=None) -> Verdict:
         nt = self._nt()
         # Same reader, the same key sniffing and the same flags as `python3 nulltest.py`, so
         # `honest null` and the bare tool cannot disagree about what a file contains or says.
@@ -66,7 +67,8 @@ class NullTool(Tool):
                              "--text-key and --label-key" % battery_path)
         items = nt.load(battery_path, tk, lk, positive_label, explode=mapping, split=split)
         tkeys = tk.split(",") if "," in tk else tk
-        rep = nt.evaluate(items, tkeys, lk, sk, n_perm=n_perm, jobs=jobs)
+        rep = nt.evaluate(items, tkeys, lk, sk, n_perm=n_perm, jobs=jobs,
+                          group=group, group_key=group_key)
         w = rep.get("worst_cell") or {}
         import hashlib
         with open(battery_path, "rb") as fh:
@@ -79,7 +81,12 @@ class NullTool(Tool):
                     "keys": {"text": tk, "label": lk, "stratum": sk}, "n_perm": rep.get("n_perm", n_perm),
                     "alpha": rep.get("alpha", 0.05), "positive_label": positive_label,
                     "explode": ({"fields": dict(mapping), "split": split} if mapping else None),
-                    "power": rep.get("power")}
+                    "power": rep.get("power"),
+                    "copy_ladder": rep.get("copy_ladder"),
+                    "copy_warning": rep.get("copy_warning"),
+                    "group": group, "group_key": group_key}
+        if rep.get("grouped_reading"):
+            evidence["grouped_reading"] = rep["grouped_reading"]
         if explain or rep["verdict"] == "DISQUALIFIED":
             evidence["explain"] = nt.explain(items, tkeys, lk, sk, rep)
         return Verdict(
@@ -394,10 +401,15 @@ def main(argv=None):
         ap.add_argument("--n-perm", type=int, default=600)
         ap.add_argument("--jobs", type=int, default=1)
         ap.add_argument("--explain", action="store_true")
+        ap.add_argument("--group", default=None,
+                       help="grouped reading beside the default verdict: exact, near:0.8, or near:0.5")
+        ap.add_argument("--group-key", default=None,
+                       help="grouped reading by exact value of FIELD")
         a = ap.parse_args(argv[2:])
         v = contract.run(cmd, a.battery, n_perm=a.n_perm, text_key=a.text_key, label_key=a.label_key,
                          stratum_key=a.stratum_key, explode=a.explode, split=a.split,
-                         positive_label=a.positive_label, jobs=a.jobs, explain=a.explain)
+                         positive_label=a.positive_label, jobs=a.jobs, explain=a.explain,
+                         group=a.group, group_key=a.group_key)
         print(v.to_json())
         # exit 0 only on a verdict a downstream pipeline may actually rely on
         return 0 if v.is_stable_green() or v.verdict == "DISQUALIFIED" else 1

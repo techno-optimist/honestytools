@@ -284,7 +284,7 @@ class RepeatedNames(unittest.TestCase):
     def test_widget_parseKeepNums_rejects_duplicate_and_accepts_fixture(self):
         widget = os.path.join(ROOT, "verify_widget.js")
         src = open(widget, encoding="utf-8").read()
-        start = src.index("function parseKeepNums")
+        start = src.index("function hasIllegalUnicode" if "function hasIllegalUnicode" in src else "function parseKeepNums")
         end = src.index("function canon")
         core = src[start:end]
         js = (
@@ -314,6 +314,235 @@ class RepeatedNames(unittest.TestCase):
         self.assertIn("REPEATED NAME pub", out[2]["reason"])
         self.assertFalse(out[3]["ok"])
         self.assertIn("REPEATED NAME advice", out[3]["reason"])
+
+
+
+class OneText(unittest.TestCase):
+    """P163: both engines accept exactly one I-JSON text; NaN and trailing content are refused."""
+
+    def setUp(self):
+        self.v = _imp("aperture_verify")
+
+    def _receipts(self):
+        out = []
+        for name in ("read_db8f162c66c3.json", "cert_ad55072b6a30.json"):
+            out.append((name, self.v._load(os.path.join(FIX, name))))
+        return out
+
+    def _first_signed_scalar(self, rec):
+        for k in sorted(rec):
+            if k not in ("id", "signature") and isinstance(rec[k], (str, int, float)) and not isinstance(rec[k], bool):
+                return k
+        self.fail("no signed scalar")
+
+    def _mutations(self, rec):
+        t = json.dumps(rec, ensure_ascii=False)
+        alt = dict(rec)
+        alt[self._first_signed_scalar(rec)] = "ALTERED"
+        sig = dict(rec["signature"])
+        sig["nan_note"] = float("nan")
+        t4 = dict(rec)
+        t4["signature"] = sig
+        return {
+            "C0": t,
+            "T1": t + "\n" + json.dumps(alt, ensure_ascii=False),
+            "T2": t + " x",
+            "T3": t[:-1] + ';"note":"ALTERED"}',
+            "T4": json.dumps(t4, ensure_ascii=False),
+            "T5": json.dumps({**rec, "id": "\ud800" + str(rec.get("id", ""))}),
+            "T6": "\ufeff" + t,
+        }
+
+    def _widget(self, texts):
+        widget = os.path.join(ROOT, "verify_widget.js")
+        src = open(widget, encoding="utf-8").read()
+        start = src.index("function hasIllegalUnicode") if "function hasIllegalUnicode" in src else src.index("function parseKeepNums")
+        end = src.index("function canon")
+        core = src[start:end]
+        js = (
+            "const fs = require('fs');\n"
+            + core
+            + "\nconst cases = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+            + "const out = [];\n"
+            + "for (const c of cases) {\n"
+            + "  try { parseKeepNums(c); out.push({ok: true, reason: null}); }\n"
+            + "  catch (e) { out.push({ok: false, reason: (e && e.message) ? e.message : String(e)}); }\n"
+            + "}\n"
+            + "process.stdout.write(JSON.stringify(out));\n"
+        )
+        r = subprocess.run(["node", "-e", js], input=json.dumps(texts), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_originals_still_verify_and_mutations_are_rejected(self):
+        for name, rec in self._receipts():
+            ms = self._mutations(rec)
+            obj = self.v.loads(ms["C0"])
+            if HAVE_CRYPTO:
+                self.assertTrue(self.v.verify_receipt(obj)["ok"], name)
+            for tag in ("T1", "T2", "T3", "T4", "T5", "T6"):
+                with self.assertRaises(self.v.VerifyError) as cm:
+                    self.v.loads(ms[tag])
+                msg = str(cm.exception)
+                self.assertIn("not one I-JSON text", msg, (name, tag, msg))
+
+    def test_cli_prints_not_verified_without_a_traceback(self):
+        rec = self._receipts()[0][1]
+        ms = self._mutations(rec)
+        for tag, text in ms.items():
+            path = os.path.join(FIX, "p163_%s.json" % tag)
+            with open(path, "w", encoding="utf-8", errors="surrogatepass") as fh:
+                fh.write(text)
+            try:
+                r = _run("aperture_verify.py", "verify", path)
+            finally:
+                if os.path.exists(path):
+                    os.remove(path)
+            blob = r.stdout + r.stderr
+            if tag == "C0":
+                self.assertEqual(r.returncode, 0, blob)
+                self.assertIn("VERIFIED", r.stdout)
+                self.assertNotIn("NOT VERIFIED", r.stdout)
+            else:
+                self.assertEqual(r.returncode, 1, blob)
+                self.assertIn("NOT VERIFIED", r.stdout)
+                self.assertIn("not one I-JSON text", blob)
+                self.assertNotIn("Traceback", blob)
+
+    def test_transparency_log_uses_the_same_input_rule(self):
+        tl = _imp("transparency_log")
+        rec = self._receipts()[0][1]
+        ms = self._mutations(rec)
+        tl._loads(ms["C0"])
+        for tag in ("T1", "T2", "T3", "T4", "T5", "T6"):
+            with self.assertRaises(ValueError) as cm:
+                tl._loads(ms[tag])
+            self.assertIn("not one I-JSON text", str(cm.exception), tag)
+
+    def test_standalone_nan_and_trailing_text(self):
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads('{"a": 1, "b": NaN}')
+        self.assertIn("NaN", str(cm.exception))
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads('{"a": 1, "b": Infinity}')
+        self.assertIn("Infinity", str(cm.exception))
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads('{"a": 1}{"b": 2}')
+        self.assertIn("trailing content", str(cm.exception))
+        deep = "[" * 129 + "0" + "]" * 129
+        with self.assertRaises(self.v.VerifyError) as cm:
+            self.v.loads(deep)
+        self.assertIn("nesting deeper than 128", str(cm.exception))
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "needs node")
+    def test_widget_rejects_the_same_mutations_and_accepts_the_original(self):
+        rec = self._receipts()[0][1]
+        ms = self._mutations(rec)
+        order = ["C0", "T1", "T2", "T3", "T4", "T5", "T6"]
+        out = self._widget([ms[k] for k in order])
+        self.assertTrue(out[0]["ok"], out[0])
+        for tag, row in zip(order[1:], out[1:]):
+            self.assertFalse(row["ok"], (tag, row))
+            self.assertIn("not one I-JSON text", row["reason"], (tag, row))
+
+    def test_jsontestsuite_n_rejected_and_y_accepted_except_duplicate_keys(self):
+        zpath = os.path.join(os.path.dirname(FIX), "json_test_suite_parsing.zip")
+        self.assertTrue(os.path.exists(zpath), zpath)
+        import zipfile, io
+        y_ok = y_fail = n_ok = n_fail = 0
+        y_fail_names, n_ok_names = [], []
+        with zipfile.ZipFile(zpath) as z:
+            for info in z.infolist():
+                name = os.path.basename(info.filename)
+                if info.is_dir() or not (name.startswith("y_") or name.startswith("n_")):
+                    continue
+                raw = z.read(info)
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    # a y_ file that is not UTF-8 is not one I-JSON text under this rule
+                    if name.startswith("y_"):
+                        y_fail += 1
+                        y_fail_names.append(name + " (not utf-8)")
+                    else:
+                        n_fail += 1
+                    continue
+                try:
+                    self.v.loads(text)
+                    accepted = True
+                except (self.v.VerifyError, UnicodeDecodeError, RecursionError, ValueError):
+                    accepted = False
+                if name.startswith("y_"):
+                    if accepted:
+                        y_ok += 1
+                    else:
+                        y_fail += 1
+                        y_fail_names.append(name)
+                else:
+                    if accepted:
+                        n_ok += 1
+                        n_ok_names.append(name)
+                    else:
+                        n_fail += 1
+        # I-JSON / P137 / P163: RFC 8259 y_ files that are not one I-JSON text — two
+        # duplicate-key files, plus noncharacters and unpaired surrogates.
+        expected_y_fail = [
+            "y_object_duplicated_key.json",
+            "y_object_duplicated_key_and_value.json",
+            "y_string_escaped_noncharacter.json",
+            "y_string_last_surrogates_1_and_2.json",
+            "y_string_nonCharacterInUTF-8_U+10FFFF.json",
+            "y_string_nonCharacterInUTF-8_U+FFFF.json",
+            "y_string_unicode_U+10FFFE_nonchar.json",
+            "y_string_unicode_U+1FFFE_nonchar.json",
+            "y_string_unicode_U+FDD0_nonchar.json",
+            "y_string_unicode_U+FFFE_nonchar.json",
+        ]
+        self.assertEqual(sorted(y_fail_names), expected_y_fail)
+        self.assertEqual(n_ok, 0, n_ok_names)
+        self.assertEqual(n_fail, 188)
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "needs node")
+    def test_widget_jsontestsuite_matches_python_on_n_and_y(self):
+        zpath = os.path.join(os.path.dirname(FIX), "json_test_suite_parsing.zip")
+        import zipfile
+        cases, names = [], []
+        with zipfile.ZipFile(zpath) as z:
+            for info in z.infolist():
+                name = os.path.basename(info.filename)
+                if info.is_dir() or not (name.startswith("y_") or name.startswith("n_")):
+                    continue
+                raw = z.read(info)
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    continue
+                cases.append(text)
+                names.append(name)
+        out = self._widget(cases)
+        y_fail, n_ok, n_ok_names, y_fail_names = [], [], [], []
+        for name, row in zip(names, out):
+            if name.startswith("y_"):
+                if not row["ok"]:
+                    y_fail_names.append(name)
+            else:
+                if row["ok"]:
+                    n_ok_names.append(name)
+        expected_y_fail = [
+            "y_object_duplicated_key.json",
+            "y_object_duplicated_key_and_value.json",
+            "y_string_escaped_noncharacter.json",
+            "y_string_last_surrogates_1_and_2.json",
+            "y_string_nonCharacterInUTF-8_U+10FFFF.json",
+            "y_string_nonCharacterInUTF-8_U+FFFF.json",
+            "y_string_unicode_U+10FFFE_nonchar.json",
+            "y_string_unicode_U+1FFFE_nonchar.json",
+            "y_string_unicode_U+FDD0_nonchar.json",
+            "y_string_unicode_U+FFFE_nonchar.json",
+        ]
+        self.assertEqual(sorted(y_fail_names), expected_y_fail)
+        self.assertEqual(n_ok_names, [])
+
 
 if __name__ == "__main__":
     unittest.main()

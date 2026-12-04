@@ -318,7 +318,7 @@
     };
   }
 
-  var VERSION = "1.4";
+  var VERSION = "1.5";
   var KEYSEP = "\u0000";   // NUL: cannot occur in a stratum name, so cell keys never collide
   var SCOPE =
     "SCOPE: this measures how much of the label signal is recoverable from SURFACE FORM alone " +
@@ -416,6 +416,188 @@
   var r3 = function (x) { return pyRound(x, 3); };   // python round(x, 3): half-to-even
   var r4 = function (x) { return pyRound(x, 4); };
 
+
+  var COPY_NORM_DESC = "strip, lower-case, collapse whitespace";
+  var COPY_JACCARD_LIMIT = "a loose threshold over-links templated text (verifydomain-claims-147: 132 of 147 rows sit in a group at word-Jaccard >= 0.3). Thresholds are declared, not tuned per file.";
+  var COPY_HEADLINE_SHARE = 0.10;
+  var COPY_HEADLINE_NOTE = " The verdict may reflect copies across folds; see the grouped reading (rule: word-Jaccard >= 0.8).";
+
+  function normalizeCopyText(t) {
+    return String(t).replace(/^\s+|\s+$/g, "").toLowerCase().replace(/\s+/g, " ");
+  }
+  function copyWordSet(t) {
+    var s = normalizeCopyText(t);
+    var out = {}, i, w, parts;
+    if (!s) return out;
+    parts = s.split(" ");
+    for (i = 0; i < parts.length; i++) { w = parts[i]; if (w) out[w] = true; }
+    return out;
+  }
+  function wordJaccard(a, b) {
+    var k, inter = 0, union = 0;
+    for (k in a) { if (Object.prototype.hasOwnProperty.call(a, k)) union++; }
+    for (k in b) {
+      if (!Object.prototype.hasOwnProperty.call(b, k)) continue;
+      if (Object.prototype.hasOwnProperty.call(a, k)) inter++;
+      else union++;
+    }
+    return union ? inter / union : 0;
+  }
+  function unionFindJaccard(texts, threshold) {
+    var n = texts.length, parent = [], i, j, k, w, ids, words = [], post = {}, seen = {};
+    for (i = 0; i < n; i++) parent[i] = i;
+    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    for (i = 0; i < n; i++) {
+      words[i] = copyWordSet(texts[i]);
+      for (w in words[i]) {
+        if (!Object.prototype.hasOwnProperty.call(words[i], w)) continue;
+        if (!post[w]) post[w] = [];
+        post[w].push(i);
+      }
+    }
+    for (w in post) {
+      if (!Object.prototype.hasOwnProperty.call(post, w)) continue;
+      ids = post[w];
+      if (ids.length < 2) continue;
+      for (i = 0; i < ids.length; i++) {
+        for (j = i + 1; j < ids.length; j++) {
+          k = ids[i] + "," + ids[j];
+          if (seen[k]) continue;
+          seen[k] = true;
+          if (wordJaccard(words[ids[i]], words[ids[j]]) >= threshold) parent[find(ids[i])] = find(ids[j]);
+        }
+      }
+    }
+    var buckets = {}, g, out = [];
+    for (i = 0; i < n; i++) { g = find(i); if (!buckets[g]) buckets[g] = []; buckets[g].push(i); }
+    for (g in buckets) if (Object.prototype.hasOwnProperty.call(buckets, g) && buckets[g].length > 1) out.push(buckets[g]);
+    return out;
+  }
+  function copyGroups(texts, kind, threshold, items, field) {
+    var buckets = {}, i, key, out = [], g;
+    if (kind === "exact") {
+      for (i = 0; i < texts.length; i++) {
+        key = normalizeCopyText(texts[i]);
+        if (!buckets[key]) buckets[key] = [];
+        buckets[key].push(i);
+      }
+    } else if (kind === "near") {
+      return unionFindJaccard(texts, threshold);
+    } else if (kind === "field") {
+      for (i = 0; i < items.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(items[i], field)) {
+          key = items[i][field] === null || items[i][field] === undefined ? "None" : String(items[i][field]);
+        } else key = "";
+        if (!buckets[key]) buckets[key] = [];
+        buckets[key].push(i);
+      }
+    } else throw new Error("unknown copy-group kind " + kind);
+    for (g in buckets) if (Object.prototype.hasOwnProperty.call(buckets, g) && buckets[g].length > 1) out.push(buckets[g]);
+    return out;
+  }
+  function ladderLevel(texts, labels, kind, threshold, rule, label) {
+    var groups = copyGroups(texts, kind, threshold), conflicting = 0, i, g, labs, rows = 0, largest = 0;
+    for (i = 0; i < groups.length; i++) {
+      g = groups[i];
+      rows += g.length;
+      if (g.length > largest) largest = g.length;
+      if (labels) {
+        labs = {};
+        for (var j = 0; j < g.length; j++) labs[labels[g[j]]] = true;
+        if (Object.keys(labs).length > 1) conflicting++;
+      }
+    }
+    return { rule: rule, label: label, n_groups: groups.length, rows_in_groups: rows,
+             largest_group: largest, conflicting_label_groups: conflicting };
+  }
+  function copyLadder(texts, labels) {
+    return {
+      method: "exact-normalised text, plus word-Jaccard union-find at 0.8 and 0.5",
+      normalisation: COPY_NORM_DESC,
+      thresholds: { exact: null, "near:0.8": 0.8, "near:0.5": 0.5 },
+      known_limit: COPY_JACCARD_LIMIT,
+      levels: [
+        ladderLevel(texts, labels, "exact", null, "exact",
+          "exact-normalised text (lower-case, collapsed whitespace)"),
+        ladderLevel(texts, labels, "near", 0.8, "near:0.8",
+          "word-Jaccard >= 0.8 (union-find over pairs; words are whitespace tokens after " + COPY_NORM_DESC + ")"),
+        ladderLevel(texts, labels, "near", 0.5, "near:0.5",
+          "word-Jaccard >= 0.5 (union-find over pairs; words are whitespace tokens after " + COPY_NORM_DESC + ")")
+      ]
+    };
+  }
+  function rowsInGroups(ladder, rule) {
+    var i, lv, levels = (ladder && ladder.levels) || [];
+    for (i = 0; i < levels.length; i++) { lv = levels[i]; if (lv.rule === rule) return lv.rows_in_groups || 0; }
+    return 0;
+  }
+  function parseGroupRule(group, groupKey) {
+    if (groupKey) {
+      var field = String(groupKey);
+      return { kind: "field", threshold: null, field: field, label: "group-key " + field + " (exact value)" };
+    }
+    if (group === undefined || group === null || group === false || group === "" || group === "none") {
+      return { kind: null, threshold: null, field: null, label: null };
+    }
+    var s = String(group).replace(/^\s+|\s+$/g, "");
+    if (s === "exact") {
+      return { kind: "exact", threshold: null, field: null,
+               label: "exact-normalised text (lower-case, collapsed whitespace)" };
+    }
+    if (s.indexOf("near:") === 0) {
+      var rest = s.slice(5).replace(/^\s+|\s+$/g, ""), thr = Number(rest);
+      if (!(thr > 0 && thr <= 1)) throw new Error("unknown --group " + JSON.stringify(group));
+      return { kind: "near", threshold: thr, field: null,
+               label: "word-Jaccard >= " + rest + " (union-find over pairs; words are whitespace tokens after " + COPY_NORM_DESC + ")" };
+    }
+    throw new Error("unknown --group " + JSON.stringify(group));
+  }
+  function collapseUnanimousGroups(items, texts, labels, kind, threshold, field) {
+    var groups = copyGroups(texts, kind, threshold, items, field);
+    var drop = {}, nCollapsed = 0, nMixed = 0, i, j, g, labs, kept = [];
+    for (i = 0; i < groups.length; i++) {
+      g = groups[i].slice().sort(function (a, b) { return a - b; });
+      labs = {};
+      for (j = 0; j < g.length; j++) labs[labels[g[j]]] = true;
+      if (Object.keys(labs).length > 1) { nMixed++; continue; }
+      for (j = 1; j < g.length; j++) drop[g[j]] = true;
+      nCollapsed++;
+    }
+    for (i = 0; i < items.length; i++) if (!drop[i]) kept.push(items[i]);
+    return { kept: kept, meta: { n_original: items.length, n: kept.length, n_groups_collapsed: nCollapsed,
+      rows_dropped: items.length - kept.length, mixed_label_groups_kept_apart: nMixed } };
+  }
+  function compactGroupedReading(sub, ruleLabel, meta, sameAsDefault) {
+    return {
+      rule: ruleLabel, n: meta.n, n_original: meta.n_original,
+      n_groups_collapsed: meta.n_groups_collapsed, rows_dropped: meta.rows_dropped,
+      mixed_label_groups_kept_apart: meta.mixed_label_groups_kept_apart,
+      verdict: sub.verdict, headline: sub.headline, worst_cell: sub.worst_cell,
+      n_separating_cells: sub.n_separating_cells, borderline: !!sub.borderline,
+      power: sub.power, n_perm: sub.n_perm, alpha: sub.alpha, same_as_default: !!sameAsDefault
+    };
+  }
+  function maybeAddGroupedReading(report, items, texts, y, keys, opts) {
+    var n = items.length;
+    var auto = n && (rowsInGroups(report.copy_ladder, "near:0.8") / n >= COPY_HEADLINE_SHARE);
+    var group = opts.group, groupKey = opts.groupKey;
+    var requested = !((group === undefined || group === null || group === false || group === "" || group === "none") && !groupKey);
+    if (!requested && !auto) return;
+    var parsed = requested ? parseGroupRule(group, groupKey) : parseGroupRule("near:0.8", null);
+    var col = collapseUnanimousGroups(items, texts, y, parsed.kind, parsed.threshold, parsed.field);
+    if (col.meta.rows_dropped === 0) {
+      report.grouped_reading = compactGroupedReading(report, parsed.label, col.meta, true);
+    } else {
+      var subOpts = { nPerm: opts.nPerm || 600, seed: opts.seed || 20260724,
+                      minCell: opts.minCell || 12, alpha: opts.alpha || 0.05, _skipGrouped: true };
+      var sub = evaluate(col.kept, keys, subOpts);
+      report.grouped_reading = compactGroupedReading(sub, parsed.label, col.meta, false);
+    }
+    if (auto) {
+      report.copy_warning = COPY_HEADLINE_NOTE.trim();
+    }
+  }
+
   function evaluate(items, keys, opts) {
     var it = evaluateSteps(items, keys, opts), s;
     do { s = it.next(); } while (!s.done);
@@ -465,6 +647,12 @@
     var texts = items.map(function (i) { return itemText(i, tk); });
     var y = items.map(function (i) { return parseInt(i[lk], 10) || 0; });
     var strata = strataOf(items, sk);
+    var ladder = copyLadder(texts, y);
+    function finish(report) {
+      report.copy_ladder = ladder;
+      if (!opts._skipGrouped) maybeAddGroupedReading(report, items, texts, y, keys, opts);
+      return report;
+    }
 
     var cells = cellDefs(strata);
     var folds = foldOf(y.length);
@@ -513,7 +701,7 @@
       report.power = { n: report.n, measured_mde: null, comparable_across_batteries: false,
                        reading: "nothing was scored, so there is no power to report." };
       report.scope = SCOPE;
-      return report;
+      return finish(report);
     }
 
     // ---- the null: refit everything, every permutation ----------------------------
@@ -662,7 +850,7 @@
       worst.stratum + " (n=" + worst.n + "), family-adjusted p = " + pyf(worst.adj_p) +
       " over " + ks.length + " cells";
     report.scope = SCOPE;
-    return report;
+    return finish(report);
   }
 
   /* nulltest.py's item_text and the strata expression, with Python's str() of each value. */
@@ -927,7 +1115,7 @@
     return out;
   }
 
-  global.NullTest = { VERSION: VERSION, PROBES: Object.keys(NULLS), _MT: MT, _scoreAllCells: scoreAllCells,
+  global.NullTest = { VERSION: VERSION, PROBES: Object.keys(NULLS), copyLadder: copyLadder, _MT: MT, _scoreAllCells: scoreAllCells,
                       _cellDefs: cellDefs, _Prepared: Prepared, evaluate: evaluate, evaluateAsync: evaluateAsync,
                       loadItems: loadItems, coerceLabels: coerceLabels, explain: explain, explainCell: explainCell, parseCSV: parseCSV, astar: astar,
                       pyRound: pyRound, pyStr: pyStr,

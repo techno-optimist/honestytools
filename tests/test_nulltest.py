@@ -710,3 +710,145 @@ class SurfaceMatch(unittest.TestCase):
         kept, rec = self._quiet(M.repair, items, "entity", "label", None, n_perm=200, log=lambda m: None)
         self.assertIn(rec["status"], ("not_repaired", "too_small"))
         self.assertFalse(rec["repaired"])
+
+
+# ---------------------------------------------------------------------------
+# P162 — a copy count says how a copy was defined
+# ---------------------------------------------------------------------------
+_SYL = [c + v for c in "bcdfgklmnprst" for v in "aeiou"]
+
+
+def _noise_word(r):
+    return "".join(r.choice(_SYL) for _ in range(r.randint(2, 4)))
+
+
+def _near_copy_battery(kind, seed, n_base=100):
+    """Pure-noise items plus a same-label near-copy, as in the P162 pilot (seeds 1381-1383)."""
+    r = random.Random(seed)
+    base = [{"entity": " ".join(_noise_word(r) for _ in range(4)),
+             "label": r.randint(0, 1), "category": "t"} for _ in range(n_base)]
+    if kind == "C":
+        items = base + [{"entity": " ".join(_noise_word(r) for _ in range(4)),
+                         "label": r.randint(0, 1), "category": "t"} for _ in range(n_base)]
+        r.shuffle(items)
+        return items
+    copies = []
+    for it in base:
+        w = it["entity"].split()
+        if kind == "N1":
+            w[r.randrange(4)] = _noise_word(r)
+            t = " ".join(w)
+        elif kind == "N2":
+            t = " ".join(w + [_noise_word(r)])
+        else:
+            raise ValueError(kind)
+        copies.append(dict(it, entity=t))
+    items = base + copies
+    r.shuffle(items)
+    return items
+
+
+class CopyLadder(unittest.TestCase):
+    """P162: report how copies were counted, and a grouped reading beside the default verdict."""
+
+    def test_ladder_names_the_rule_and_counts_clusters(self):
+        # exact-normalised copies group only at exact; a one-word change groups at J0.5, not J0.8
+        items = _near_copy_battery("N1", 1381, 40)
+        texts = [it["entity"] for it in items]
+        labels = [it["label"] for it in items]
+        lad = N.copy_ladder(texts, labels)
+        self.assertEqual(lad["method"],
+                         "exact-normalised text, plus word-Jaccard union-find at 0.8 and 0.5")
+        self.assertEqual(lad["normalisation"], "strip, lower-case, collapse whitespace")
+        self.assertEqual(lad["thresholds"]["near:0.8"], 0.8)
+        self.assertEqual(lad["thresholds"]["near:0.5"], 0.5)
+        by = {lv["rule"]: lv for lv in lad["levels"]}
+        self.assertEqual(by["exact"]["n_groups"], 0)
+        self.assertEqual(by["near:0.8"]["n_groups"], 0)
+        self.assertEqual(by["near:0.5"]["n_groups"], 40)
+        self.assertEqual(by["near:0.5"]["rows_in_groups"], 80)
+        self.assertEqual(by["near:0.5"]["largest_group"], 2)
+        self.assertEqual(by["near:0.5"]["conflicting_label_groups"], 0)
+        # case/space-only copies sit in the exact level
+        a = "The Drug is classified as a small molecule."
+        b = "  the drug  is classified as a small molecule. "
+        lad2 = N.copy_ladder([a, b, "unrelated words here now"], [0, 0, 1])
+        by2 = {lv["rule"]: lv for lv in lad2["levels"]}
+        self.assertEqual(by2["exact"]["n_groups"], 1)
+        self.assertEqual(by2["exact"]["rows_in_groups"], 2)
+
+    def test_noise_control_has_no_copy_groups(self):
+        items = _near_copy_battery("C", 1381, 100)
+        lad = N.copy_ladder([it["entity"] for it in items], [it["label"] for it in items])
+        for lv in lad["levels"]:
+            self.assertEqual(lv["n_groups"], 0, lv)
+            self.assertEqual(lv["rows_in_groups"], 0, lv)
+
+    def test_near_repeat_noise_is_disqualified_but_grouped_reading_is_not(self):
+        # one word changed, same label: default scores copies in different folds; grouped reading
+        # keeps each pair together by collapsing it to one row (P162 planted test, seed 1381).
+        items = _near_copy_battery("N1", 1381, 100)
+        rep = N.evaluate(items, "entity", "label", "category", n_perm=PERM, group="near:0.5")
+        self.assertEqual(rep["verdict"], "DISQUALIFIED")
+        self.assertIn("copy_ladder", rep)
+        by = {lv["rule"]: lv for lv in rep["copy_ladder"]["levels"]}
+        self.assertEqual(by["near:0.5"]["n_groups"], 100)
+        self.assertEqual(by["exact"]["n_groups"], 0)
+        gr = rep["grouped_reading"]
+        self.assertIsNotNone(gr)
+        self.assertEqual(gr["n"], 100)
+        self.assertEqual(gr["n_groups_collapsed"], 100)
+        self.assertNotEqual(gr["verdict"], "DISQUALIFIED")
+        self.assertIn("word-Jaccard >= 0.5", gr["rule"])
+        # the default headline is the original worst-cell line; J0.8 share is 0, so no auto note
+        self.assertNotIn("may reflect copies across folds", rep["headline"])
+
+    def test_j08_share_adds_a_grouped_reading_beside_the_default(self):
+        # a word appended: Jaccard 4/5 = 0.8, so every row is in a J0.8 group and the headline
+        # points at the grouped reading; the default verdict itself is unchanged.
+        items = _near_copy_battery("N2", 1381, 100)
+        rep = N.evaluate(items, "entity", "label", "category", n_perm=PERM)
+        self.assertEqual(rep["verdict"], "DISQUALIFIED")
+        self.assertNotIn("may reflect copies across folds", rep["headline"])
+        self.assertIn("may reflect copies across folds", rep.get("copy_warning") or "")
+        self.assertIn("word-Jaccard >= 0.8", rep.get("copy_warning") or "")
+        gr = rep["grouped_reading"]
+        self.assertEqual(gr["n"], 100)
+        self.assertNotEqual(gr["verdict"], "DISQUALIFIED")
+        self.assertIn("word-Jaccard >= 0.8", gr["rule"])
+
+    def test_planted_cue_on_distinct_items_stays_disqualified_in_both_readings(self):
+        r = _rng(7)
+        dirty = battery(_ids(r, 60), _cvcv(r, 60))
+        # force a grouped reading even though these items are not near-copies
+        rep = N.evaluate(dirty, "entity", "label", "category", n_perm=PERM, group="near:0.5")
+        self.assertEqual(rep["verdict"], "DISQUALIFIED")
+        gr = rep["grouped_reading"]
+        self.assertTrue(gr["same_as_default"])
+        self.assertEqual(gr["verdict"], "DISQUALIFIED")
+        self.assertEqual(gr["n"], rep["n"])
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "needs node")
+    def test_js_copy_ladder_matches_python(self):
+        items = _near_copy_battery("N1", 1381, 30) + _near_copy_battery("N2", 9, 10)
+        texts = [it["entity"] for it in items]
+        labels = [it["label"] for it in items]
+        py = N.copy_ladder(texts, labels)
+        src_path = os.path.join(os.path.dirname(HERE), "nulltest.js")
+        harness = (
+            "var fs = require('fs');\n"
+            "global.window = global;\n"
+            "require(%s);\n"
+            "var job = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+            "process.stdout.write(JSON.stringify(window.NullTest.copyLadder(job.texts, job.labels)));\n"
+            % json.dumps(src_path)
+        )
+        import subprocess
+        r = subprocess.run(["node", "-e", harness],
+                           input=json.dumps({"texts": texts, "labels": labels}),
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        js_lad = json.loads(r.stdout)
+        self.assertEqual(js_lad["levels"], py["levels"])
+        self.assertEqual(js_lad["method"], py["method"])
+        self.assertEqual(js_lad["thresholds"], py["thresholds"])

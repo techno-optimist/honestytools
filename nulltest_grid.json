@@ -1,6 +1,6 @@
 {
  "tool": "nulltest",
- "version": "1.4",
+ "version": "1.5",
  "measures": "share of NO-SIGNAL batteries falsely returned DISQUALIFIED",
  "ceiling": 0.1,
  "state": "PASS",
@@ -141,9 +141,9 @@
   }
  ],
  "provenance": {
-  "tool_sha256": "0e103dc41a3c208d2652646f2b8acc8b701ed7799402ca1ea0cb856de5ddf46c",
-  "git_commit": "77b95e31013587d65b27556a0082e5c11d9cd625",
-  "git_dirty": false,
+  "tool_sha256": "0d816d92273f99241aa39ce46dbe5c43dc3d6d83d25f86b3734436df248222ef",
+  "git_commit": "d1429dff4218f28816713719363313699cf147a8",
+  "git_dirty": true,
   "pythonhashseed": null,
   "note": "This artifact is evidence about the code whose sha256 is recorded here. If tool_sha256 does not match the served nulltest.py, the certificate does not describe the served tool and must not be trusted."
  }
