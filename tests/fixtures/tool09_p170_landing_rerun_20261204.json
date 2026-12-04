@@ -1,0 +1,546 @@
+{
+ "min_count": 5,
+ "reading_setting": "positional_w1",
+ "sentences_total": 57340,
+ "sizes": [
+  {
+   "sentences": 500,
+   "fraction": 0.008719916288803628,
+   "design": "disjoint",
+   "draws": [
+    {
+     "draw": 0,
+     "tokens": 10341,
+     "assigned": 191,
+     "unassigned": 809,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.3870927722933565,
+       "null_p95": 0.14575936197380468
+      },
+      "positional_w5": {
+       "v_measure": 0.13439544364350164,
+       "null_p95": 0.14143632262136738
+      },
+      "bag_w1": {
+       "v_measure": 0.2221411255012998,
+       "null_p95": 0.14284117957529657
+      },
+      "bag_w5": {
+       "v_measure": 0.10791583941225959,
+       "null_p95": 0.1448564278189154
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 1,
+     "tokens": 9789,
+     "assigned": 188,
+     "unassigned": 812,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.33271175020134885,
+       "null_p95": 0.14800268312138662
+      },
+      "positional_w5": {
+       "v_measure": 0.17350379014343625,
+       "null_p95": 0.14877480047092762
+      },
+      "bag_w1": {
+       "v_measure": 0.19501572141374376,
+       "null_p95": 0.1536895989145529
+      },
+      "bag_w5": {
+       "v_measure": 0.15954083718342146,
+       "null_p95": 0.14926613501679784
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 2,
+     "tokens": 10018,
+     "assigned": 198,
+     "unassigned": 802,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.35750221451408803,
+       "null_p95": 0.1399188127076305
+      },
+      "positional_w5": {
+       "v_measure": 0.15397838046507875,
+       "null_p95": 0.13887006496380414
+      },
+      "bag_w1": {
+       "v_measure": 0.21668661986558316,
+       "null_p95": 0.14228547144221743
+      },
+      "bag_w5": {
+       "v_measure": 0.17296316102017198,
+       "null_p95": 0.13888236013760308
+      }
+     },
+     "best_setting": "positional_w1"
+    }
+   ],
+   "mean_pair_overlap": 0.0,
+   "reseed_floor_pairs": [
+    0.5622254744262668,
+    0.5811919836819277,
+    0.5227025288734006
+   ],
+   "reseed_floor": 0.555373328993865,
+   "agreement_pairs": [
+    0.3423070263418916,
+    0.41085917189170296,
+    0.3585883695056969
+   ],
+   "agreement_pairs_words": [
+    139,
+    137,
+    135
+   ],
+   "between_sample_agreement": 0.37058485591309714
+  },
+  {
+   "sentences": 1000,
+   "fraction": 0.017439832577607256,
+   "design": "disjoint",
+   "draws": [
+    {
+     "draw": 0,
+     "tokens": 20130,
+     "assigned": 392,
+     "unassigned": 608,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.3169679602259885,
+       "null_p95": 0.07567298834628415
+      },
+      "positional_w5": {
+       "v_measure": 0.11358897983373199,
+       "null_p95": 0.07226856593710283
+      },
+      "bag_w1": {
+       "v_measure": 0.2034981308389705,
+       "null_p95": 0.07429759292077204
+      },
+      "bag_w5": {
+       "v_measure": 0.08386016290062795,
+       "null_p95": 0.07343940893292447
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 1,
+     "tokens": 19954,
+     "assigned": 381,
+     "unassigned": 619,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.3491019402475277,
+       "null_p95": 0.07916289103465884
+      },
+      "positional_w5": {
+       "v_measure": 0.1342638433786526,
+       "null_p95": 0.07626884902250373
+      },
+      "bag_w1": {
+       "v_measure": 0.1952794807602751,
+       "null_p95": 0.07661559276195017
+      },
+      "bag_w5": {
+       "v_measure": 0.08589473989050873,
+       "null_p95": 0.07452701826113314
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 2,
+     "tokens": 19989,
+     "assigned": 414,
+     "unassigned": 586,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.32703133031560694,
+       "null_p95": 0.07165294788963902
+      },
+      "positional_w5": {
+       "v_measure": 0.1304113713153414,
+       "null_p95": 0.07160496912464802
+      },
+      "bag_w1": {
+       "v_measure": 0.22763001655835777,
+       "null_p95": 0.07145494298591111
+      },
+      "bag_w5": {
+       "v_measure": 0.09090063902135526,
+       "null_p95": 0.07329959612819002
+      }
+     },
+     "best_setting": "positional_w1"
+    }
+   ],
+   "mean_pair_overlap": 0.0,
+   "reseed_floor_pairs": [
+    0.6577223010359331,
+    0.584206364575443,
+    0.602934995368329
+   ],
+   "reseed_floor": 0.6149545536599016,
+   "agreement_pairs": [
+    0.3774602744394557,
+    0.362181687908218,
+    0.3241348323583719
+   ],
+   "agreement_pairs_words": [
+    273,
+    284,
+    280
+   ],
+   "between_sample_agreement": 0.35459226490201523
+  },
+  {
+   "sentences": 3000,
+   "fraction": 0.05231949773282177,
+   "design": "disjoint",
+   "draws": [
+    {
+     "draw": 0,
+     "tokens": 60073,
+     "assigned": 914,
+     "unassigned": 86,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.3244318830654382,
+       "null_p95": 0.036171295939940354
+      },
+      "positional_w5": {
+       "v_measure": 0.14998407143649126,
+       "null_p95": 0.03608936200723733
+      },
+      "bag_w1": {
+       "v_measure": 0.20274482805188224,
+       "null_p95": 0.03582330161452898
+      },
+      "bag_w5": {
+       "v_measure": 0.10229564205437128,
+       "null_p95": 0.0363086425954729
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 1,
+     "tokens": 61171,
+     "assigned": 910,
+     "unassigned": 90,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.32781630713080623,
+       "null_p95": 0.03671353545715265
+      },
+      "positional_w5": {
+       "v_measure": 0.1355184479324555,
+       "null_p95": 0.03697305757968602
+      },
+      "bag_w1": {
+       "v_measure": 0.20072978838631222,
+       "null_p95": 0.036122384875520816
+      },
+      "bag_w5": {
+       "v_measure": 0.09716259808528625,
+       "null_p95": 0.03570316833196091
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 2,
+     "tokens": 60801,
+     "assigned": 906,
+     "unassigned": 94,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.3059362525054806,
+       "null_p95": 0.03684860288641679
+      },
+      "positional_w5": {
+       "v_measure": 0.15923627975358617,
+       "null_p95": 0.03698599060591481
+      },
+      "bag_w1": {
+       "v_measure": 0.21818158867212809,
+       "null_p95": 0.035882591670241486
+      },
+      "bag_w5": {
+       "v_measure": 0.10280890668798373,
+       "null_p95": 0.03712338708034575
+      }
+     },
+     "best_setting": "positional_w1"
+    }
+   ],
+   "mean_pair_overlap": 0.0,
+   "reseed_floor_pairs": [
+    0.6112478322611025,
+    0.7285659358288186,
+    0.7141584182564013
+   ],
+   "reseed_floor": 0.6846573954487741,
+   "agreement_pairs": [
+    0.3525102471611249,
+    0.32850442393745255,
+    0.36146812298869185
+   ],
+   "agreement_pairs_words": [
+    840,
+    836,
+    836
+   ],
+   "between_sample_agreement": 0.3474942646957564
+  },
+  {
+   "sentences": 10000,
+   "fraction": 0.17439832577607256,
+   "design": "disjoint",
+   "draws": [
+    {
+     "draw": 0,
+     "tokens": 202762,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.4310830962040444,
+       "null_p95": 0.03332835874784478
+      },
+      "positional_w5": {
+       "v_measure": 0.21840063815282662,
+       "null_p95": 0.03349064818551138
+      },
+      "bag_w1": {
+       "v_measure": 0.32645246990260446,
+       "null_p95": 0.03317408925273098
+      },
+      "bag_w5": {
+       "v_measure": 0.11285181883247118,
+       "null_p95": 0.03236987723722584
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 1,
+     "tokens": 201992,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.43188269839092885,
+       "null_p95": 0.03301016673792526
+      },
+      "positional_w5": {
+       "v_measure": 0.18167771612241898,
+       "null_p95": 0.033609711522491315
+      },
+      "bag_w1": {
+       "v_measure": 0.32549368211364693,
+       "null_p95": 0.033762440087580496
+      },
+      "bag_w5": {
+       "v_measure": 0.11661628855499294,
+       "null_p95": 0.032224505404454935
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 2,
+     "tokens": 202782,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.4570369276538847,
+       "null_p95": 0.03257327738703752
+      },
+      "positional_w5": {
+       "v_measure": 0.1840774585578126,
+       "null_p95": 0.0334165362109606
+      },
+      "bag_w1": {
+       "v_measure": 0.3207419944236165,
+       "null_p95": 0.03285155696644337
+      },
+      "bag_w5": {
+       "v_measure": 0.11706098148350805,
+       "null_p95": 0.03362485237856998
+      }
+     },
+     "best_setting": "positional_w1"
+    }
+   ],
+   "mean_pair_overlap": 0.0,
+   "reseed_floor_pairs": [
+    0.7109861964515426,
+    0.7172034079076857,
+    0.7061889865689657
+   ],
+   "reseed_floor": 0.7114595303093979,
+   "agreement_pairs": [
+    0.5111210777298975,
+    0.49832518779848894,
+    0.5230181319005386
+   ],
+   "agreement_pairs_words": [
+    1000,
+    1000,
+    1000
+   ],
+   "between_sample_agreement": 0.5108214658096416
+  },
+  {
+   "sentences": 30000,
+   "fraction": 0.5231949773282176,
+   "design": "independent (overlapping)",
+   "draws": [
+    {
+     "draw": 0,
+     "tokens": 610173,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.4834974824044186,
+       "null_p95": 0.03279622706781131
+      },
+      "positional_w5": {
+       "v_measure": 0.19323373266871205,
+       "null_p95": 0.032424917421150314
+      },
+      "bag_w1": {
+       "v_measure": 0.39792930605119875,
+       "null_p95": 0.03280674260811374
+      },
+      "bag_w5": {
+       "v_measure": 0.11179224940568469,
+       "null_p95": 0.032706933182839605
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 1,
+     "tokens": 607409,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.48952493519940343,
+       "null_p95": 0.033633909162066704
+      },
+      "positional_w5": {
+       "v_measure": 0.20226790121951638,
+       "null_p95": 0.03314464433898594
+      },
+      "bag_w1": {
+       "v_measure": 0.4018200300428116,
+       "null_p95": 0.03365200077362431
+      },
+      "bag_w5": {
+       "v_measure": 0.11296149771191681,
+       "null_p95": 0.033148736907067745
+      }
+     },
+     "best_setting": "positional_w1"
+    },
+    {
+     "draw": 2,
+     "tokens": 608813,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.4635405184913368,
+       "null_p95": 0.03356525023903187
+      },
+      "positional_w5": {
+       "v_measure": 0.19895706304598929,
+       "null_p95": 0.0329069800490127
+      },
+      "bag_w1": {
+       "v_measure": 0.4046916419185917,
+       "null_p95": 0.03270270107538832
+      },
+      "bag_w5": {
+       "v_measure": 0.10581026333726597,
+       "null_p95": 0.03232730250933252
+      }
+     },
+     "best_setting": "positional_w1"
+    }
+   ],
+   "mean_pair_overlap": 0.5221555555555556,
+   "reseed_floor_pairs": [
+    0.7351417018451605,
+    0.7150003578291917,
+    0.6671262173377455
+   ],
+   "reseed_floor": 0.7057560923373659,
+   "agreement_pairs": [
+    0.7385296149422917,
+    0.6375040282387845,
+    0.6970578149699951
+   ],
+   "agreement_pairs_words": [
+    1000,
+    1000,
+    1000
+   ],
+   "between_sample_agreement": 0.6910304860503572
+  },
+  {
+   "sentences": 57340,
+   "fraction": 1.0,
+   "design": "full corpus (one sample)",
+   "draws": [
+    {
+     "draw": 0,
+     "tokens": 1161192,
+     "assigned": 1000,
+     "unassigned": 0,
+     "settings": {
+      "positional_w1": {
+       "v_measure": 0.5042605478955755,
+       "null_p95": 0.03361045033023129
+      },
+      "positional_w5": {
+       "v_measure": 0.2122909826420053,
+       "null_p95": 0.03334917039110927
+      },
+      "bag_w1": {
+       "v_measure": 0.4284367800914325,
+       "null_p95": 0.03347105457782186
+      },
+      "bag_w5": {
+       "v_measure": 0.11166296500257318,
+       "null_p95": 0.033543380591593494
+      }
+     },
+     "best_setting": "positional_w1"
+    }
+   ],
+   "reseed_floor_pairs": [
+    0.7167096250133645,
+    0.6920937823266061,
+    0.7538177013327053
+   ],
+   "reseed_floor": 0.7208737028908919
+  }
+ ],
+ "seconds": 106.95767998695374
+}
