@@ -1,6 +1,6 @@
 {
  "tool": "nulltest",
- "version": "1.5",
+ "version": "1.4",
  "probes": [
   "lexicality",
   "words",
@@ -9,7 +9,7 @@
   "alpha_first",
   "alpha_last"
  ],
- "tool_sha256": "0d816d92273f99241aa39ce46dbe5c43dc3d6d83d25f86b3734436df248222ef",
+ "tool_sha256": "88e1a09cae7afd83106281ee6f2b864b28bea87e6c23be85e1be04e8196564d2",
  "n_perm": 600,
  "generated_from": "nulltest_audit_manifest.json",
  "rows": [

@@ -1545,7 +1545,7 @@ GRID = (("planted-clean as shipped (alternating, 1 stratum)", "alt", 1),
         ("coin-flip, word-shaped, 6 strata (36 cells)", "coinword", 6),
         ("coin-flip, word-shaped, 3 strata of 20 items", "coinword_small", 3))
 
-VERSION = "1.5"
+VERSION = "1.4"
 FALSE_FIRE_CEILING = 0.10
 
 

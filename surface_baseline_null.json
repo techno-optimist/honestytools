@@ -2,7 +2,7 @@
  "tool": "surface_baseline",
  "version": "0.1",
  "tool_sha256": "8b27ce5a760612348ba29a47ff4a7fe3ca0efa31f21122ba0f772dbfc2802e2d",
- "nulltest_sha256": "0e103dc41a3c208d2652646f2b8acc8b701ed7799402ca1ea0cb856de5ddf46c",
+ "nulltest_sha256": "88e1a09cae7afd83106281ee6f2b864b28bea87e6c23be85e1be04e8196564d2",
  "generated": "2026-10-24",
  "construction": "nulltest._noise_battery(seed, 6 strata, 'coinword'): balanced labels, random tokens, no signal",
  "reading": "a reported gain over the majority rate that lies inside [gain_min, gain_max] for the nearest n is within what this protocol reports on noise; below gain_min is the protocol's own pessimism, not a defect",

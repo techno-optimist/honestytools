@@ -1,6 +1,6 @@
 {
  "tool": "nulltest",
- "version": "1.5",
+ "version": "1.4",
  "measures": "share of NO-SIGNAL batteries falsely returned DISQUALIFIED",
  "ceiling": 0.1,
  "state": "PASS",
@@ -141,7 +141,7 @@
   }
  ],
  "provenance": {
-  "tool_sha256": "0d816d92273f99241aa39ce46dbe5c43dc3d6d83d25f86b3734436df248222ef",
+  "tool_sha256": "88e1a09cae7afd83106281ee6f2b864b28bea87e6c23be85e1be04e8196564d2",
   "git_commit": "d1429dff4218f28816713719363313699cf147a8",
   "git_dirty": true,
   "pythonhashseed": null,

@@ -318,7 +318,7 @@
     };
   }
 
-  var VERSION = "1.5";
+  var VERSION = "1.4";
   var KEYSEP = "\u0000";   // NUL: cannot occur in a stratum name, so cell keys never collide
   var SCOPE =
     "SCOPE: this measures how much of the label signal is recoverable from SURFACE FORM alone " +
