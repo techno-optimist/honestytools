@@ -697,5 +697,218 @@
     "script": "tool14_p93_cache_codec_floor_pilot_20261126.py",
     "runtime_s": 177.0,
     "notes": "Small box pilot on SmolLM2-135M, layer 15, 160 sci and 160 rec 20 Newsgroups documents, 128 tokens each. Our numbers. This is not a reproduction of Yeung (arXiv:2611.08551)."
+  },
+  "content_projection": {
+    "rule": "The top k principal components of the rows are projected out before the statistic is read. k = 1 is the rule the earlier readings used.",
+    "fit_data": "Each population's own rows: the sci components are fit on the sci rows, the rec components on the rec rows, and every permutation split refits on its own rows.",
+    "k_grid": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "k_choice": "k = 1, 2, 3 and 5 were chosen before the run; the grid is not exhaustive.",
+    "floor_note": "Each k has its own label-permutation p95 from 20 random splits. The k = 1 floors here differ from floors.label_permutation (pr_c 1.64, pr_m 2.75), which came from a different draw of 20 splits.",
+    "stats": {
+      "pr_c": {
+        "basis": "own_sample",
+        "rows_rule": "Position-0 rows dropped; unusual (massive) tokens kept.",
+        "k_rows": [
+          {
+            "k": 1,
+            "status": "run",
+            "sci": 71.60175178539814,
+            "rec": 68.51825783864486,
+            "diff": 3.083493946753279,
+            "perm_p95": 1.8686732559481407,
+            "real": true
+          },
+          {
+            "k": 2,
+            "status": "run",
+            "sci": 112.213379138395,
+            "rec": 102.34983774424944,
+            "diff": 9.863541394145557,
+            "perm_p95": 2.6240103164617623,
+            "real": true
+          },
+          {
+            "k": 3,
+            "status": "run",
+            "sci": 135.84721912789942,
+            "rec": 126.43204714660692,
+            "diff": 9.415171981292502,
+            "perm_p95": 3.270404242138792,
+            "real": true
+          },
+          {
+            "k": 5,
+            "status": "run",
+            "sci": 152.9528232180457,
+            "rec": 144.07418703971382,
+            "diff": 8.878636178331874,
+            "perm_p95": 2.207748732624779,
+            "real": true
+          }
+        ],
+        "range": {
+          "min": 3.083493946753279,
+          "max": 9.863541394145557
+        },
+        "real_at_every_k": true,
+        "pc1_cosine_between_populations": 0.9999989654342287,
+        "pooled_k1": {
+          "diff": 3.083238486390613,
+          "perm_p95": 1.8684314697652504,
+          "real": true,
+          "pc1_cosine_of_sci_with_pooled": 0.9999995879177088
+        },
+        "massive_rows_kept": true,
+        "massive_rows": {
+          "sci": 9,
+          "rec": 16
+        },
+        "pc1_variance_share_from_massive_rows": {
+          "sci": 0.9979247445607409,
+          "rec": 0.9983151716032208
+        },
+        "pc1_share_of_rows": {
+          "sci": 0.9366985074542555,
+          "rec": 0.9638770606444659
+        },
+        "rows_per_population": 20320
+      },
+      "pr_m": {
+        "basis": "own_sample",
+        "rows_rule": "Rows with norm above 10 times the sample median dropped (position 0 included).",
+        "k_rows": [
+          {
+            "k": 1,
+            "status": "run",
+            "sci": 105.19217294672772,
+            "rec": 96.49720739562136,
+            "diff": 8.694965551106364,
+            "perm_p95": 2.3776256162989022,
+            "real": true
+          },
+          {
+            "k": 2,
+            "status": "run",
+            "sci": 124.68880632163422,
+            "rec": 115.34525250127697,
+            "diff": 9.343553820357243,
+            "perm_p95": 3.5660888918414613,
+            "real": true
+          },
+          {
+            "k": 3,
+            "status": "run",
+            "sci": 142.48133268581782,
+            "rec": 133.49480042042555,
+            "diff": 8.98653226539227,
+            "perm_p95": 2.198429767361081,
+            "real": true
+          },
+          {
+            "k": 5,
+            "status": "run",
+            "sci": 155.4601044463236,
+            "rec": 148.12460591756414,
+            "diff": 7.335498528759473,
+            "perm_p95": 2.8699344595069083,
+            "real": true
+          }
+        ],
+        "range": {
+          "min": 7.335498528759473,
+          "max": 9.343553820357243
+        },
+        "real_at_every_k": true,
+        "pc1_cosine_between_populations": 0.974737222039582,
+        "pooled_k1": {
+          "diff": 8.726421539962672,
+          "perm_p95": 2.377244729095985,
+          "real": true,
+          "pc1_cosine_of_sci_with_pooled": 0.9943544518606949
+        },
+        "massive_rows_kept": false
+      },
+      "w1c": {
+        "basis": "own_sample",
+        "rows_rule": "Position-0 rows dropped; unusual (massive) tokens kept.",
+        "k_rows": [
+          {
+            "k": 1,
+            "status": "run",
+            "sci": 0.08016252838783758,
+            "rec": 0.07946973281223814,
+            "diff": 0.0006927955755994392,
+            "perm_p95": 0.002465884582101072,
+            "real": false
+          },
+          {
+            "k": 2,
+            "status": "run",
+            "sci": 0.04721295421063033,
+            "rec": 0.0515279844826969,
+            "diff": -0.004315030272066575,
+            "perm_p95": 0.0015241534712063648,
+            "real": true
+          },
+          {
+            "k": 3,
+            "status": "run",
+            "sci": 0.029393545322916156,
+            "rec": 0.032148695209484844,
+            "diff": -0.0027551498865686884,
+            "perm_p95": 0.0026553348378999665,
+            "real": true
+          },
+          {
+            "k": 5,
+            "status": "run",
+            "sci": 0.023112942017460742,
+            "rec": 0.026036554188862814,
+            "diff": -0.002923612171402072,
+            "perm_p95": 0.002451227978101126,
+            "real": true
+          }
+        ],
+        "range": {
+          "min": -0.004315030272066575,
+          "max": 0.0006927955755994392
+        },
+        "real_at_every_k": false,
+        "pc1_cosine_between_populations": 0.9999989654342287,
+        "pooled_k1": {
+          "diff": 0.0006932141893370575,
+          "perm_p95": 0.002465688194345991,
+          "real": false,
+          "pc1_cosine_of_sci_with_pooled": 0.9999995879177088
+        },
+        "massive_rows_kept": true,
+        "massive_rows": {
+          "sci": 9,
+          "rec": 16
+        },
+        "pc1_variance_share_from_massive_rows": {
+          "sci": 0.9979247445607409,
+          "rec": 0.9983151716032208
+        },
+        "pc1_share_of_rows": {
+          "sci": 0.9366985074542555,
+          "rec": 0.9638770606444659
+        },
+        "rows_per_population": 20320
+      }
+    },
+    "source": {
+      "scripts": [
+        "tool14_p171_pc_removal_pilot_20261207.py",
+        "tool14_p171b_pc_variance_source_20261207.py",
+        "tool14_p171c_w1c_k_sweep_20261207.py"
+      ],
+      "runtime_s": 146.9
+    }
   }
 }
