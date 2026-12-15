@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Kevin Russell (Aperture / Project Forty Two)
-"""P125 whitening-port controls card — stdlib only. The drill itself needs numpy."""
+"""P125 + P176 whitening-port controls card — stdlib only. The drill itself needs numpy."""
 from __future__ import annotations
 
 import copy
@@ -18,8 +18,10 @@ sys.path.insert(0, ROOT)
 
 import whitening_port_card as C  # noqa: E402
 
-FIXTURE = os.path.join(HERE, "fixtures", "whitening_port_card_p125.json")
-DRILL = os.path.join(HERE, "fixtures", "tool12_p125_floor_vs_question_drill_20261130.json")
+FIXTURE = os.path.join(HERE, "fixtures", "whitening_port_card_p176.json")
+DRILL = os.path.join(HERE, "fixtures", "tool12_p176_label_paired_drill_20261215.json")
+OLD_FIXTURE = os.path.join(HERE, "fixtures", "whitening_port_card_p125.json")
+OLD_DRILL = os.path.join(HERE, "fixtures", "tool12_p125_floor_vs_question_drill_20261130.json")
 SCRIPT = os.path.join(ROOT, "whitening_port_card.py")
 
 
@@ -44,7 +46,7 @@ class TestFixture(unittest.TestCase):
         report = C.evaluate_card(card)
         self.assertTrue(report["complete"], report["issues"])
         self.assertEqual(card["schema"], C.SCHEMA)
-        self.assertEqual(card["proposal"], "P125")
+        self.assertEqual(card["proposal"], "P125+P176")
         self.assertEqual(card["tool"], "tool-12")
         self.assertEqual(card["margin"]["minimum"], 0.05)
         self.assertTrue(card["margin"]["declared_before_outcomes"])
@@ -73,6 +75,14 @@ class TestFixture(unittest.TestCase):
         self.assertIn("pairing check", labels)
         self.assertTrue(any("whitened vs plain" in lab for lab in labels))
         self.assertTrue(any("same-spectrum" in lab for lab in labels))
+        self.assertIn("label-paired map", labels)
+        self.assertEqual(card["transport_margin"]["minimum"], 0.05)
+        self.assertTrue(card["transport_margin"]["declared_before_outcomes"])
+        self.assertIn(C.LABEL_PAIRED_SENTENCE, card["report"])
+        for w in ("rotation", "covariance", "general"):
+            for lp in C.LABEL_ARMS:
+                self.assertIn("auroc", worlds[w][lp])
+                self.assertIn("r2", worlds[w][lp])
 
     def test_cli_exits_0_on_the_fixture(self):
         result = run_cli([FIXTURE])
@@ -166,6 +176,81 @@ class TestPlantedDefects(unittest.TestCase):
             return c
         self._fail(m, "discriminating")
 
+    # P176: label-paired map row
+    def test_missing_label_paired_row_refuses_the_verdict(self):
+        for world in ("rotation", "covariance", "general"):
+            def m(c, world=world):
+                c["drill"]["worlds"][world].pop("label_paired")
+                return c
+            self._fail(m, "without the label-paired map row")
+
+    def test_missing_label_paired_plain_row_refuses_the_verdict(self):
+        def m(c):
+            c["drill"]["worlds"]["general"].pop("label_paired_plain")
+            return c
+        self._fail(m, "without the label-paired map row")
+
+    def test_the_p125_card_without_the_row_is_refused(self):
+        with open(OLD_FIXTURE, encoding="utf-8") as f:
+            old = json.load(f)
+        report = C.evaluate_card(old)
+        self.assertFalse(report["complete"])
+        self.assertTrue(
+            any("without the label-paired map row" in i for i in report["issues"]),
+            report["issues"],
+        )
+        result = run_cli([OLD_FIXTURE])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("label-paired", result.stderr)
+
+    def test_missing_label_paired_control_fails(self):
+        def m(c):
+            c["controls"] = [x for x in c["controls"] if x["id"] != "label_paired_map"]
+            return c
+        self._fail(m, "label-paired map")
+
+    def test_undeclared_transport_margin_fails(self):
+        def m(c):
+            c["transport_margin"]["declared_before_outcomes"] = False
+            return c
+        self._fail(m, "transport margin was not declared")
+
+    def test_missing_transport_margin_fails(self):
+        def m(c):
+            c.pop("transport_margin")
+            return c
+        self._fail(m, "transport_margin")
+
+    def test_transport_claimed_below_the_margin_fails(self):
+        def m(c):
+            c["drill"]["worlds"]["covariance"]["item_level_transport"]["whitened"]["read_as_transport"] = True
+            return c
+        self._fail(m, "item-level transport although")
+
+    def test_transport_denied_above_the_margin_fails(self):
+        def m(c):
+            c["drill"]["worlds"]["rotation"]["item_level_transport"]["plain"]["read_as_transport"] = False
+            return c
+        self._fail(m, "item-level transport although")
+
+    def test_wrong_reading_text_fails(self):
+        def m(c):
+            c["drill"]["worlds"]["general"]["item_level_transport"]["whitened"]["reading"] = "probe carries"
+            return c
+        self._fail(m, "reading must be")
+
+    def test_gain_that_does_not_match_the_printed_aurocs_fails(self):
+        def m(c):
+            c["drill"]["worlds"]["rotation"]["item_level_transport"]["whitened"]["mean_auroc_gain_over_label_paired"] = 0.09
+            return c
+        self._fail(m, "does not match the printed carried AUROCs")
+
+    def test_missing_transport_reading_fails(self):
+        def m(c):
+            c["drill"]["worlds"]["rotation"].pop("item_level_transport")
+            return c
+        self._fail(m, "no item-level transport reading")
+
     def test_complete_card_is_not_rejected(self):
         report = C.evaluate_card(load_card())
         self.assertTrue(report["complete"], report["issues"])
@@ -186,6 +271,12 @@ class TestFromPilot(unittest.TestCase):
             with open(out, encoding="utf-8") as f:
                 written = json.load(f)
             self.assertEqual(written, load_card())
+
+    def test_p125_drill_without_the_label_paired_arm_is_rejected(self):
+        result = run_cli(["--from-pilot", OLD_DRILL])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("label_paired", result.stderr)
 
     def test_incomplete_pilot_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -233,6 +324,11 @@ class TestHtmlCheck(unittest.TestCase):
           0.05 size bar declared before outcomes. A same-spectrum,
           random-direction control is printed with its own fit. The figures
           are in <a href="/whitening-port-controls-card.json">whitening-port-controls-card.json</a>.</p>
+          <p>A label-paired map (fit items re-paired at random within each probe
+          label) is printed beside every carried-probe result; a carried AUROC
+          is read as transport only when it beats the label-paired map by the
+          declared margin. Otherwise the card reads: probe carries, but a map
+          with no item pairing carries it as well here.</p>
           <p>The old check passed 60/0/0 in every world. Against the size
           bar the rotation-only world was 0/60/0 (mean gain +0.0076) and
           the covariance world was 58/2/0 (mean gain +0.1392). The general
@@ -248,6 +344,16 @@ class TestHtmlCheck(unittest.TestCase):
     def test_missing_anchor_fails(self):
         issues = C.check_html("<section><p>no card</p></section>", load_card())
         self.assertTrue(any("whitening-port-controls" in i for i in issues), issues)
+
+    def test_missing_label_paired_sentence_fails(self):
+        html = self.SNIPPET.replace("is read as transport only when", "is read as transport when")
+        issues = C.check_html(html, load_card())
+        self.assertTrue(any("approved label-paired map sentence" in i for i in issues), issues)
+
+    def test_missing_not_transport_reading_fails(self):
+        html = self.SNIPPET.replace("carries it as well here", "carries it here")
+        issues = C.check_html(html, load_card())
+        self.assertTrue(any("probe carries, but a map with no item pairing" in i for i in issues), issues)
 
     def test_missing_gain_fails(self):
         html = self.SNIPPET.replace("0.0076", "0.0000")

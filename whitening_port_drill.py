@@ -65,6 +65,22 @@ Size bar (declared before this run, before any seed was scored):
   the floor check, and a significance-only whitened-vs-plain tally, can pass
   in every world, including the rotation-only world.
 
+P176 addition (declared 2026-12-15 before the label-paired arm was run; the
+P125 design, seeds and size bar above are unchanged and every P125 figure must
+reproduce exactly):
+  Label-paired map control. Fit the same map (whitened, and plain) on the fit
+  items with the B-side rows re-paired at random within each probe-label class
+  (a permutation of the fit rows inside y = 0 and inside y = 1; its own random
+  stream, seed + 20,000,000, so no other arm's draws move). It has no item
+  pairing beyond the label, so a carried AUROC it also reaches is class-mean
+  alignment, not item-level transport. Both its held-out map R2 and carried
+  AUROC are printed beside the matched map.
+  Transport size bar (declared before this arm was run): the same 0.05
+  carried-AUROC bar. A carried AUROC is read as item-level transport only if
+  (matched AUROC minus label-paired AUROC) >= 0.05 on the world mean.
+  Otherwise the card reads: 'probe carries, but a map with no item pairing
+  carries it as well here'.
+
 Gaps declared up front: synthetic; one shrinkage value; one probe type;
 per-item z test treats items as independent given the fitted map; Holm is per
 world; no separate noise-matched plain arm (the rotation-only world is the
@@ -183,6 +199,19 @@ def one_seed(world, seed):
     preds["floor"] = whiten_pipe(
         msqrt(SAf, -0.5), msqrt(SBf, -0.5), msqrt(SAf, 0.5), rot=rand_orth(rs, D)
     )
+    # P176: label-paired map. B fit rows re-paired at random within each probe
+    # label class; own stream so no existing draw moves. Whitening covariances
+    # are permutation-invariant, so only the pairing changes.
+    perm = label_paired_perm(np.random.default_rng(seed + 20_000_000), yf)
+    Bp0 = Bf0[perm]
+    a_w = Af0 @ msqrt(SAf, -0.5)
+    b_w = Bp0 @ msqrt(SBf, -0.5)
+    preds["label_paired"] = (
+        Bt0 @ msqrt(SBf, -0.5) @ procrustes(b_w, a_w) @ msqrt(SAf, 0.5) + ma
+    )
+    Rp = procrustes(Bp0, Af0)
+    sp = np.trace((Bp0 @ Rp).T @ Af0) / np.trace(Bp0.T @ Bp0)
+    preds["label_paired_plain"] = sp * Bt0 @ Rp + ma
     err = {}
     for k, P in preds.items():
         out[k] = {"r2": r2(P, At), "auroc": auroc(probe(P), yt)}
@@ -202,8 +231,32 @@ def one_seed(world, seed):
         "whitened_vs_floor": out["whitened"]["auroc"] - out["floor"]["auroc"],
         "whitened_vs_plain": out["whitened"]["auroc"] - out["plain"]["auroc"],
         "whitened_vs_samespec": out["whitened"]["auroc"] - out["samespec"]["auroc"],
+        "whitened_vs_label_paired": out["whitened"]["auroc"] - out["label_paired"]["auroc"],
+        "plain_vs_label_paired": out["plain"]["auroc"] - out["label_paired_plain"]["auroc"],
     }
     return out
+
+
+def label_paired_perm(rng, y):
+    """Row permutation that shuffles within each label class (P176)."""
+    perm = np.arange(len(y))
+    for v in np.unique(y):
+        idx = np.flatnonzero(y == v)
+        perm[idx] = rng.permutation(idx)
+    return perm
+
+
+NOT_TRANSPORT_READING = (
+    "probe carries, but a map with no item pairing carries it as well here"
+)
+
+
+def transport_reading(gain, margin=MARGIN):
+    """P176: a carried AUROC is read as item-level transport only if the
+    matched map beats the label-paired map by the declared margin."""
+    if gain >= margin:
+        return {"read_as_transport": True, "reading": "item-level transport"}
+    return {"read_as_transport": False, "reading": NOT_TRANSPORT_READING}
 
 
 def p_two(zv):
@@ -247,7 +300,7 @@ def run_drill():
             "Design and size bar declared before running. "
             "Margin: 0.05 carried-AUROC."
         ),
-        "proposal": "P125",
+        "proposal": "P125+P176",
         "tool": "tool-12",
         "design": {
             "d": D,
@@ -271,6 +324,16 @@ def run_drill():
                 "the whitened map beats the plain map against this margin."
             ),
         },
+        "transport_margin": {
+            "metric": "carried_auroc_matched_minus_label_paired",
+            "minimum": MARGIN,
+            "declared_before_outcomes": True,
+            "rule": (
+                "A carried AUROC is read as item-level transport only if the "
+                "matched map's carried AUROC minus the label-paired map's is "
+                ">= 0.05 (world mean). Otherwise: " + NOT_TRANSPORT_READING + "."
+            ),
+        },
         "worlds": {},
         "controls": {
             "floor": {
@@ -284,6 +347,11 @@ def run_drill():
                 "label": "whitened vs plain",
                 "tests": "did covariance conditioning change the comparison?",
             },
+            "label_paired": {
+                "id": "label_paired_map",
+                "label": "label-paired map",
+                "tests": "does a map with no item pairing carry the probe as well?",
+            },
             "samespec": {
                 "id": "same_spectrum",
                 "label": "same-spectrum, random-direction control",
@@ -295,7 +363,7 @@ def run_drill():
     for wi, world in enumerate(["rotation", "covariance", "general"]):
         runs = [one_seed(world, BASE * 1000 + wi * 100 + s) for s in range(SEEDS)]
         summ = {}
-        for arm in ["plain", "whitened", "samespec", "floor"]:
+        for arm in ["plain", "whitened", "samespec", "floor", "label_paired", "label_paired_plain"]:
             summ[arm] = {
                 m: round(float(np.mean([r[arm][m] for r in runs])), 3)
                 for m in ["r2", "auroc"]
@@ -317,6 +385,14 @@ def run_drill():
         summ["verdict_more_than_a_rotation"] = (
             summ["verdict_whitened_vs_plain"] == "better"
         )
+        summ["item_level_transport"] = {}
+        for map_name, key in (("whitened", "whitened_vs_label_paired"), ("plain", "plain_vs_label_paired")):
+            g = gains[key]
+            summ["item_level_transport"][map_name] = {
+                "mean_auroc_gain_over_label_paired": g,
+                "verdict_vs_label_paired": verdict_from_gain(g),
+                **transport_reading(g),
+            }
         if world == "rotation":
             summ["role"] = (
                 "plain map is the true family; any whitened-vs-plain gain is "
@@ -328,7 +404,7 @@ def run_drill():
             summ["role"] = "neither family is exact"
         res["worlds"][world] = summ
         lines.append(f"[{world}] native-A AUROC {summ['native_A_auroc']}")
-        for arm in ["plain", "whitened", "samespec", "floor"]:
+        for arm in ["plain", "whitened", "samespec", "floor", "label_paired", "label_paired_plain"]:
             lines.append(
                 f"  {arm:9s} map R2 {summ[arm]['r2']:7.3f}  "
                 f"carried AUROC {summ[arm]['auroc']:.3f}"
@@ -342,6 +418,12 @@ def run_drill():
             lines.append(
                 f"  {k:22s} size bar {MARGIN} AUROC better/no-diff/worse: "
                 f"{t['better']}/{t['no_different']}/{t['worse']}"
+            )
+        for map_name, t in summ["item_level_transport"].items():
+            lines.append(
+                f"  matched {map_name} minus label-paired {map_name} carried AUROC: "
+                f"{t['mean_auroc_gain_over_label_paired']:+.4f} "
+                f"-> {t['verdict_vs_label_paired']}; reads as: {t['reading']}"
             )
         lines.append(
             f"  mean carried-AUROC gain whitened - plain: "

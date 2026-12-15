@@ -1,0 +1,340 @@
+{
+ "declared": "tool-12 Whitening port, P125 shipped drill (seed base 1251). Design and size bar declared before running. Margin: 0.05 carried-AUROC.",
+ "proposal": "P125+P176",
+ "tool": "tool-12",
+ "design": {
+  "d": 32,
+  "n_fit": 200,
+  "n_test": 400,
+  "seeds": 60,
+  "seed_base": 1251,
+  "shrinkage_alpha": 0.1,
+  "noise_sd_factor": 0.3
+ },
+ "margin": {
+  "metric": "carried_auroc",
+  "minimum": 0.05,
+  "declared_before_outcomes": true,
+  "rule": "A seed is better only if (whitened carried-AUROC minus the other arm) >= 0.05, worse only if that difference is <= -0.05, otherwise no different. A world uses the same rule on the mean gain. The verdict that covariance conditioning changed the comparison, or that the models differ by more than a rotation, is issued only if the whitened map beats the plain map against this margin."
+ },
+ "transport_margin": {
+  "metric": "carried_auroc_matched_minus_label_paired",
+  "minimum": 0.05,
+  "declared_before_outcomes": true,
+  "rule": "A carried AUROC is read as item-level transport only if the matched map's carried AUROC minus the label-paired map's is >= 0.05 (world mean). Otherwise: probe carries, but a map with no item pairing carries it as well here."
+ },
+ "worlds": {
+  "rotation": {
+   "plain": {
+    "r2": 0.909,
+    "auroc": 0.859
+   },
+   "whitened": {
+    "r2": 0.915,
+    "auroc": 0.867
+   },
+   "samespec": {
+    "r2": 0.626,
+    "auroc": 0.797
+   },
+   "floor": {
+    "r2": -0.942,
+    "auroc": 0.489
+   },
+   "label_paired": {
+    "r2": -0.608,
+    "auroc": 0.837
+   },
+   "label_paired_plain": {
+    "r2": 0.069,
+    "auroc": 0.787
+   },
+   "native_A_auroc": 0.894,
+   "tally_significance_only": {
+    "whitened_vs_floor": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_plain": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_samespec": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    }
+   },
+   "tally_with_margin": {
+    "whitened_vs_floor": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_plain": {
+     "better": 0,
+     "no_different": 60,
+     "worse": 0
+    },
+    "whitened_vs_samespec": {
+     "better": 40,
+     "no_different": 20,
+     "worse": 0
+    },
+    "whitened_vs_label_paired": {
+     "better": 13,
+     "no_different": 47,
+     "worse": 0
+    },
+    "plain_vs_label_paired": {
+     "better": 37,
+     "no_different": 23,
+     "worse": 0
+    }
+   },
+   "mean_auroc_gain": {
+    "whitened_vs_floor": 0.3779,
+    "whitened_vs_plain": 0.0076,
+    "whitened_vs_samespec": 0.0699,
+    "whitened_vs_label_paired": 0.0297,
+    "plain_vs_label_paired": 0.0724
+   },
+   "mean_auroc_gain_whitened_minus_plain": 0.0076,
+   "verdict_whitened_vs_plain": "no different",
+   "verdict_more_than_a_rotation": false,
+   "item_level_transport": {
+    "whitened": {
+     "mean_auroc_gain_over_label_paired": 0.0297,
+     "verdict_vs_label_paired": "no different",
+     "read_as_transport": false,
+     "reading": "probe carries, but a map with no item pairing carries it as well here"
+    },
+    "plain": {
+     "mean_auroc_gain_over_label_paired": 0.0724,
+     "verdict_vs_label_paired": "better",
+     "read_as_transport": true,
+     "reading": "item-level transport"
+    }
+   },
+   "role": "plain map is the true family; any whitened-vs-plain gain is noise shrinkage from recolouring"
+  },
+  "covariance": {
+   "plain": {
+    "r2": 0.427,
+    "auroc": 0.714
+   },
+   "whitened": {
+    "r2": 0.872,
+    "auroc": 0.853
+   },
+   "samespec": {
+    "r2": -0.124,
+    "auroc": 0.658
+   },
+   "floor": {
+    "r2": -1.148,
+    "auroc": 0.493
+   },
+   "label_paired": {
+    "r2": -0.855,
+    "auroc": 0.811
+   },
+   "label_paired_plain": {
+    "r2": -0.049,
+    "auroc": 0.682
+   },
+   "native_A_auroc": 0.896,
+   "tally_significance_only": {
+    "whitened_vs_floor": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_plain": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_samespec": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    }
+   },
+   "tally_with_margin": {
+    "whitened_vs_floor": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_plain": {
+     "better": 58,
+     "no_different": 2,
+     "worse": 0
+    },
+    "whitened_vs_samespec": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_label_paired": {
+     "better": 23,
+     "no_different": 37,
+     "worse": 0
+    },
+    "plain_vs_label_paired": {
+     "better": 24,
+     "no_different": 34,
+     "worse": 2
+    }
+   },
+   "mean_auroc_gain": {
+    "whitened_vs_floor": 0.3601,
+    "whitened_vs_plain": 0.1392,
+    "whitened_vs_samespec": 0.195,
+    "whitened_vs_label_paired": 0.0418,
+    "plain_vs_label_paired": 0.0319
+   },
+   "mean_auroc_gain_whitened_minus_plain": 0.1392,
+   "verdict_whitened_vs_plain": "better",
+   "verdict_more_than_a_rotation": true,
+   "item_level_transport": {
+    "whitened": {
+     "mean_auroc_gain_over_label_paired": 0.0418,
+     "verdict_vs_label_paired": "no different",
+     "read_as_transport": false,
+     "reading": "probe carries, but a map with no item pairing carries it as well here"
+    },
+    "plain": {
+     "mean_auroc_gain_over_label_paired": 0.0319,
+     "verdict_vs_label_paired": "no different",
+     "read_as_transport": false,
+     "reading": "probe carries, but a map with no item pairing carries it as well here"
+    }
+   },
+   "role": "whitened rotation is the true family"
+  },
+  "general": {
+   "plain": {
+    "r2": 0.807,
+    "auroc": 0.839
+   },
+   "whitened": {
+    "r2": 0.838,
+    "auroc": 0.849
+   },
+   "samespec": {
+    "r2": 0.545,
+    "auroc": 0.795
+   },
+   "floor": {
+    "r2": -0.807,
+    "auroc": 0.507
+   },
+   "label_paired": {
+    "r2": -0.524,
+    "auroc": 0.822
+   },
+   "label_paired_plain": {
+    "r2": 0.066,
+    "auroc": 0.784
+   },
+   "native_A_auroc": 0.896,
+   "tally_significance_only": {
+    "whitened_vs_floor": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_plain": {
+     "better": 59,
+     "no_different": 1,
+     "worse": 0
+    },
+    "whitened_vs_samespec": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    }
+   },
+   "tally_with_margin": {
+    "whitened_vs_floor": {
+     "better": 60,
+     "no_different": 0,
+     "worse": 0
+    },
+    "whitened_vs_plain": {
+     "better": 0,
+     "no_different": 60,
+     "worse": 0
+    },
+    "whitened_vs_samespec": {
+     "better": 32,
+     "no_different": 28,
+     "worse": 0
+    },
+    "whitened_vs_label_paired": {
+     "better": 14,
+     "no_different": 46,
+     "worse": 0
+    },
+    "plain_vs_label_paired": {
+     "better": 27,
+     "no_different": 33,
+     "worse": 0
+    }
+   },
+   "mean_auroc_gain": {
+    "whitened_vs_floor": 0.3415,
+    "whitened_vs_plain": 0.0103,
+    "whitened_vs_samespec": 0.0536,
+    "whitened_vs_label_paired": 0.0266,
+    "plain_vs_label_paired": 0.0551
+   },
+   "mean_auroc_gain_whitened_minus_plain": 0.0103,
+   "verdict_whitened_vs_plain": "no different",
+   "verdict_more_than_a_rotation": false,
+   "item_level_transport": {
+    "whitened": {
+     "mean_auroc_gain_over_label_paired": 0.0266,
+     "verdict_vs_label_paired": "no different",
+     "read_as_transport": false,
+     "reading": "probe carries, but a map with no item pairing carries it as well here"
+    },
+    "plain": {
+     "mean_auroc_gain_over_label_paired": 0.0551,
+     "verdict_vs_label_paired": "better",
+     "read_as_transport": true,
+     "reading": "item-level transport"
+    }
+   },
+   "role": "neither family is exact"
+  }
+ },
+ "controls": {
+  "floor": {
+   "id": "pairing_check",
+   "label": "pairing check",
+   "tests": "is the fitted pairing real?",
+   "not_evidence_of": "covariance conditioning changed the comparison"
+  },
+  "plain": {
+   "id": "plain_map",
+   "label": "whitened vs plain",
+   "tests": "did covariance conditioning change the comparison?"
+  },
+  "label_paired": {
+   "id": "label_paired_map",
+   "label": "label-paired map",
+   "tests": "does a map with no item pairing carry the probe as well?"
+  },
+  "samespec": {
+   "id": "same_spectrum",
+   "label": "same-spectrum, random-direction control",
+   "tests": "is a whitening-shaped gain just spectral regularization?"
+  }
+ },
+ "runtime_s": 1.1
+}

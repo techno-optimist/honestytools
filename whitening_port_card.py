@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Kevin Russell (Aperture / Project Forty Two)
 """whitening_port_card — P125 control labels, plain-map comparison and declared
-size bar for every whitening-port verdict.
+size bar, and P176 label-paired map row, for every whitening-port verdict.
 
 A whitening-port reading is incomplete until it carries this card. The card
 does not run a model. It checks that a result JSON (or a published HTML card)
@@ -31,6 +31,15 @@ WHAT THIS CHECKS
   (d) SAME-SPECTRUM CONTROL. A same-spectrum, random-direction control is
       printed with its own fit.
 
+  (e) LABEL-PAIRED MAP (P176). Beside every carried-probe result the card
+      prints a label-paired map: the same map fit on fit items re-paired at
+      random within each probe label, with its carried AUROC and held-out R2.
+      A carried AUROC is read as item-level transport only if the matched map's
+      carried AUROC minus the label-paired map's clears a transport margin
+      declared before outcomes. Otherwise the card reads 'probe carries, but a
+      map with no item pairing carries it as well here'. A card that prints a
+      carried-AUROC verdict without the label-paired row is refused.
+
     python3 -B whitening_port_card.py CARD.json
     python3 -B whitening_port_card.py --from-pilot DRILL.json
     python3 -B whitening_port_card.py --check-html research.html --card CARD.json
@@ -44,6 +53,7 @@ import argparse
 import json
 import re
 import sys
+from html import unescape as html_unescape
 
 SCHEMA = "honestytools.whitening_port_card.v1"
 HTML_ANCHOR = "whitening-port-controls"
@@ -52,6 +62,18 @@ PAIRING_LABEL = "pairing check"
 DEFAULT_MARGIN = 0.05
 REQUIRED_WORLDS = ("rotation", "covariance", "general")
 REQUIRED_ARMS = ("plain", "whitened", "samespec", "floor")
+# P176: the label-paired row (whitened and plain maps) must sit beside every
+# carried-probe result.
+LABEL_ARMS = ("label_paired", "label_paired_plain")
+LABEL_PAIRED_SENTENCE = (
+    "A label-paired map (fit items re-paired at random within each probe label) "
+    "is printed beside every carried-probe result; a carried AUROC is read as "
+    "transport only when it beats the label-paired map by the declared margin."
+)
+NOT_TRANSPORT_READING = (
+    "probe carries, but a map with no item pairing carries it as well here"
+)
+GAIN_TOLERANCE = 0.0015  # arms are rounded to 3 decimals
 
 # Distinctive published figures from the 2026-11-30 shipped drill (seed base 1251).
 REQUIRED_HTML_PHRASES = (
@@ -66,6 +88,7 @@ REQUIRED_HTML_PHRASES = (
     "58/2/0",
     "declared",
     "same-spectrum",
+    "label-paired map",
     "public model pairs",
     CARD_JSON_NAME,
 )
@@ -146,6 +169,67 @@ def _floor_used_as_answer(text):
     return False
 
 
+def _check_label_paired(name, world, t_margin, issues):
+    """P176: refuse a carried-AUROC verdict that lacks the label-paired row,
+    and a transport reading that does not follow from the declared margin."""
+    has_verdict = any(
+        world.get(k) not in (None, "")
+        for k in ("verdict_whitened_vs_plain", "verdict_more_than_a_rotation")
+    )
+    missing = [a for a in LABEL_ARMS if not isinstance(world.get(a), dict)]
+    if has_verdict and missing:
+        issues.append(
+            "%s: a carried-AUROC verdict is printed without the label-paired "
+            "map row (%s)" % (name, ", ".join(missing))
+        )
+        return
+    if missing:
+        return
+    transport = world.get("item_level_transport")
+    for arm_name, lp_name in (("whitened", "label_paired"), ("plain", "label_paired_plain")):
+        lp = _arm_fit(world.get(lp_name), "%s.%s" % (name, lp_name), issues)
+        entry = (transport or {}).get(arm_name) if isinstance(transport, dict) else None
+        if not isinstance(entry, dict):
+            issues.append(
+                "%s: no item-level transport reading for the %s map beside its "
+                "label-paired row" % (name, arm_name)
+            )
+            continue
+        matched = _arm_fit(world.get(arm_name), "%s.%s" % (name, arm_name), issues)
+        gain = _num(
+            entry.get("mean_auroc_gain_over_label_paired"),
+            "%s.item_level_transport.%s.mean_auroc_gain_over_label_paired" % (name, arm_name),
+            issues,
+        )
+        if lp is None or matched is None or gain is None:
+            continue
+        if abs(gain - (matched["auroc"] - lp["auroc"])) > GAIN_TOLERANCE:
+            issues.append(
+                "%s: the %s map's gain over its label-paired map (%+.4f) does "
+                "not match the printed carried AUROCs" % (name, arm_name, gain)
+            )
+        if t_margin is None:
+            continue
+        should = gain >= t_margin
+        if bool(entry.get("read_as_transport")) != should:
+            issues.append(
+                "%s: the %s map is read %s item-level transport although its "
+                "gain over the label-paired map is %+.4f against margin %s"
+                % (
+                    name,
+                    arm_name,
+                    "as" if entry.get("read_as_transport") else "as not",
+                    gain,
+                    t_margin,
+                )
+            )
+        if not should and (entry.get("reading") or "").strip() != NOT_TRANSPORT_READING:
+            issues.append(
+                "%s: the %s map does not clear the transport margin, so its "
+                "reading must be %r" % (name, arm_name, NOT_TRANSPORT_READING)
+            )
+
+
 def evaluate_card(doc):
     issues = []
     notes = []
@@ -163,6 +247,7 @@ def evaluate_card(doc):
     pairing_ok = False
     plain_ok = False
     samespec_ok = False
+    label_ok = False
     for i, control in enumerate(controls):
         if not isinstance(control, dict):
             issues.append("controls[%d] is not a JSON object" % i)
@@ -184,6 +269,8 @@ def evaluate_card(doc):
                 )
         if cid == "plain_map" or "whitened vs plain" in label or "plain" in tests:
             plain_ok = True
+        if cid == "label_paired_map" or "label-paired" in label:
+            label_ok = True
         if cid == "same_spectrum" or "same-spectrum" in label or "same spectrum" in label:
             samespec_ok = True
             # own fit is checked on the drill worlds below
@@ -193,6 +280,8 @@ def evaluate_card(doc):
         issues.append("missing a whitened vs plain comparison")
     if not samespec_ok:
         issues.append("missing a same-spectrum, random-direction control")
+    if not label_ok:
+        issues.append("missing a control labelled 'label-paired map'")
 
     # Structured check only here: a free-text regex on the whole JSON
     # false-fires on field values that *name* the claim the floor is not
@@ -215,6 +304,15 @@ def evaluate_card(doc):
         if margin_value is not None and margin_value <= 0:
             issues.append("margin.minimum must be a positive size")
 
+    t_margin = _obj(doc.get("transport_margin"), "transport_margin", issues)
+    t_margin_value = None
+    if t_margin is not None:
+        if t_margin.get("declared_before_outcomes") is not True:
+            issues.append("the transport margin was not declared before outcomes")
+        t_margin_value = _num(t_margin.get("minimum"), "transport_margin.minimum", issues)
+        if t_margin_value is not None and t_margin_value <= 0:
+            issues.append("transport_margin.minimum must be a positive size")
+
     drill = _obj(doc.get("drill"), "drill", issues)
     worlds = {}
     if drill is not None:
@@ -230,6 +328,9 @@ def evaluate_card(doc):
             worlds[name] = world
             for arm in REQUIRED_ARMS:
                 _arm_fit(world.get(arm), "%s.%s" % (name, arm), issues)
+            _check_label_paired(
+                name, world, t_margin_value, issues
+            )
             sig = world.get("tally_significance_only") or {}
             floor_sig = _tally(
                 sig.get("whitened_vs_floor"),
@@ -339,7 +440,7 @@ def cards_from_pilot(pilot):
     for name in REQUIRED_WORLDS:
         if name not in worlds:
             raise KeyError("worlds.%s" % name)
-        for arm in REQUIRED_ARMS:
+        for arm in REQUIRED_ARMS + LABEL_ARMS:
             if arm not in worlds[name]:
                 raise KeyError("worlds.%s.%s" % (name, arm))
     margin = pilot.get("margin") or {
@@ -355,6 +456,9 @@ def cards_from_pilot(pilot):
     if "declared_before_outcomes" not in margin:
         margin = dict(margin)
         margin["declared_before_outcomes"] = True
+    t_margin = pilot.get("transport_margin")
+    if not isinstance(t_margin, dict):
+        raise KeyError("transport_margin")
     design = pilot.get("design") or {}
     runtime = pilot.get("runtime_s")
     rot = worlds["rotation"]
@@ -371,6 +475,33 @@ def cards_from_pilot(pilot):
     def m_tally(world, key="whitened_vs_plain"):
         block = (world.get("tally_with_margin") or {}).get(key) or {}
         return "%s/%s/%s" % (block.get("better"), block.get("no_different"), block.get("worse"))
+
+    def lp_gain(world, which):
+        return ((world.get("item_level_transport") or {}).get(which) or {}).get(
+            "mean_auroc_gain_over_label_paired"
+        )
+
+    def lp_read(world, which):
+        entry = (world.get("item_level_transport") or {}).get(which) or {}
+        return "read as transport" if entry.get("read_as_transport") else "not read as transport"
+
+    label_report = (
+        " " + LABEL_PAIRED_SENTENCE + " Whitened map minus its label-paired map, "
+        "mean carried-AUROC gain against the 0.05 margin declared before "
+        "outcomes: rotation-only %+.4f (%s), covariance %+.4f (%s), general %+.4f (%s). "
+        "Plain map minus its label-paired map: rotation-only %+.4f (%s), "
+        "covariance %+.4f (%s), general %+.4f (%s). Where a map does not clear "
+        "the margin, the card reads: %s."
+        % (
+            lp_gain(rot, "whitened"), lp_read(rot, "whitened"),
+            lp_gain(cov, "whitened"), lp_read(cov, "whitened"),
+            lp_gain(gen, "whitened"), lp_read(gen, "whitened"),
+            lp_gain(rot, "plain"), lp_read(rot, "plain"),
+            lp_gain(cov, "plain"), lp_read(cov, "plain"),
+            lp_gain(gen, "plain"), lp_read(gen, "plain"),
+            NOT_TRANSPORT_READING,
+        )
+    )
 
     report = (
         "A small synthetic box drill (seed base %s, %s seeds per world, d=%s, "
@@ -402,14 +533,19 @@ def cards_from_pilot(pilot):
             m_tally(cov),
             gain(cov),
         )
+        + label_report
     )
 
     card = {
         "schema": SCHEMA,
-        "proposal": "P125",
+        "proposal": "P125+P176",
         "tool": "tool-12",
-        "title": "Whitening-port controls: pairing check, plain-map comparison, declared size bar",
+        "title": (
+            "Whitening-port controls: pairing check, plain-map comparison, "
+            "label-paired map, declared size bar"
+        ),
         "margin": margin,
+        "transport_margin": t_margin,
         "controls": [
             {
                 "id": "pairing_check",
@@ -425,6 +561,13 @@ def cards_from_pilot(pilot):
                 "arm": "plain",
             },
             {
+                "id": "label_paired_map",
+                "label": "label-paired map",
+                "tests": "does a map with no item pairing carry the probe as well?",
+                "arm": "label_paired",
+                "plain_arm": "label_paired_plain",
+            },
+            {
                 "id": "same_spectrum",
                 "label": "same-spectrum, random-direction control",
                 "tests": "is a whitening-shaped gain just spectral regularization?",
@@ -436,6 +579,7 @@ def cards_from_pilot(pilot):
             "design": design,
             "runtime_s": runtime,
             "margin": margin,
+            "transport_margin": t_margin,
             "worlds": worlds,
         },
         "report": report,
@@ -445,6 +589,7 @@ def cards_from_pilot(pilot):
             "one probe type",
             "no separate noise-matched plain arm; the rotation-only world is the shrinkage control",
             "not run on public model pairs",
+            "one label-paired draw per seed; synthetic worlds only",
         ],
     }
     return card
@@ -493,6 +638,12 @@ def check_html(html, card=None):
         issues.append("HTML uses a banned word in the card section")
     if CARD_JSON_NAME not in section:
         issues.append("HTML is missing a link to %s" % CARD_JSON_NAME)
+    flat = " ".join(html_unescape(re.sub(r"<[^>]+>", " ", section)).split())
+    flat = flat.replace("\u2019", "'")
+    if LABEL_PAIRED_SENTENCE not in flat:
+        issues.append("HTML is missing the approved label-paired map sentence")
+    if NOT_TRANSPORT_READING not in flat:
+        issues.append("HTML is missing the reading %r" % NOT_TRANSPORT_READING)
     if card:
         report = card.get("report") or ""
         rot = ((card.get("drill") or {}).get("worlds") or {}).get("rotation") or {}
@@ -550,7 +701,7 @@ def main(argv=None):
         except KeyError as e:
             print(
                 "whitening_port_card: drill JSON lacks the field %s; "
-                "--from-pilot needs the P125 drill format" % e,
+                "--from-pilot needs the P176 drill format (P125 plus the label-paired arm)" % e,
                 file=sys.stderr,
             )
             return 1
