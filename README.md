@@ -352,10 +352,11 @@ still be contaminated, circular or mislabelled.
   from one source (several answers to one prompt, several follow-ups to one scenario, chunks of one
   document) can land in different folds, so a probe is fitted on an item's siblings and then scores
   it. Depending on how the siblings' labels relate, that can inflate or deflate `A*`, and the
-  effective sample size is the number of sources, not the number of rows. `nulltest.py` has no
-  group key yet. Until it does, check such a corpus with one row per source (a random draw, repeated
-  with a few seeds), or, for matched pairs, with paired mode, which keeps each pair together but not
-  pairs that share a source. Grouped splits matter for the same reason elsewhere: selection before
+  effective sample size is the number of sources, not the number of rows. `nulltest.py --group-key FIELD` adds a supplementary grouped reading beside the default verdict:
+  it keeps the first row of each group whose rows share one label, leaves mixed-label groups
+  uncollapsed, and never replaces the default verdict (checked 2027-01-01). For other checks, draw
+  one row per source (a random draw, repeated with a few seeds), or, for matched pairs, use paired
+  mode, which keeps each pair together but not pairs that share a source. Grouped splits matter for the same reason elsewhere: selection before
   the split and duplicates across it inflate held-out scores (Sharma 2026,
   [arXiv 2611.18598](https://arxiv.org/abs/2611.18598)). Our own `batteries/calibration-battery-v1.json`
   is such a corpus: each of its 84 entities is on two rows with the same text and label (text key
